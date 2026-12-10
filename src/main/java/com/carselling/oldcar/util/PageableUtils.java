@@ -22,9 +22,10 @@ public class PageableUtils {
      * @return Pageable object
      */
     public static Pageable createPageable(int page, int size, String sort) {
-        String[] sortParams = sort.split(",");
-        String sortField = sortParams[0];
-        String sortDirection = sortParams.length > 1 ? sortParams[1] : "desc";
+        String safeSort = (sort == null || sort.isBlank()) ? "createdAt,desc" : sort;
+        String[] sortParams = safeSort.split(",");
+        String sortField = sortParams[0].isBlank() ? "createdAt" : sortParams[0].trim();
+        String sortDirection = sortParams.length > 1 ? sortParams[1].trim() : "desc";
 
         Sort.Direction direction = "asc".equalsIgnoreCase(sortDirection)
                 ? Sort.Direction.ASC
@@ -35,6 +36,24 @@ public class PageableUtils {
         int safePage = Math.max(0, page);
 
         return PageRequest.of(safePage, safeSize, Sort.by(direction, sortField));
+    }
+
+    /**
+     * Create Pageable from separate sort field and direction parameters with safe defaults
+     */
+    public static Pageable createPageable(int page, int size, String sort, String direction) {
+        int safePage = Math.max(page, 0);
+        int safeSize = size <= 0 ? 20 : Math.min(size, 100);
+
+        Sort.Direction sortDirection = "asc".equalsIgnoreCase(direction)
+                ? Sort.Direction.ASC
+                : Sort.Direction.DESC;
+
+        Sort sortObj = (sort == null || sort.isBlank())
+                ? Sort.unsorted()
+                : Sort.by(sortDirection, sort.trim());
+
+        return PageRequest.of(safePage, safeSize, sortObj);
     }
 
     /**

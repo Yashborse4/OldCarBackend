@@ -49,16 +49,8 @@ public class IdempotencyService {
             }
         }
 
-        // Database fallback
-        // Production-Ready: Uses database entities allowing clustered state tracking
-        Object value = distributedFallbackCacheService.get(fullKey);
-        if (value != null) {
-            return false; // Already exists
-        }
-
-        // We pass the TTL in minutes correctly to our new cache service
-        distributedFallbackCacheService.put(fullKey, "PROCESSING", DEFAULT_EXPIRATION_MINUTES);
-        return true;
+        // Database fallback: atomic check-and-set via pessimistic lock
+        return distributedFallbackCacheService.putIfAbsent(fullKey, "PROCESSING", DEFAULT_EXPIRATION_MINUTES);
     }
 
     /**

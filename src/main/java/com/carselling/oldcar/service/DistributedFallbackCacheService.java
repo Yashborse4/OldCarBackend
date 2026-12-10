@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,21 +62,47 @@ public class DistributedFallbackCacheService {
     }
 
     @Transactional
+    public boolean putIfAbsent(String key, Object value, long ttlMinutes) {
+        try {
+            Optional<DistributedCacheEntry> existing = cacheRepository.findByKeyForUpdate(key);
+            if (existing.isPresent() && !existing.get().isExpired()) {
+                return false;
+            }
+
+            String payload = value instanceof String ? (String) value : objectMapper.writeValueAsString(value);
+            LocalDateTime expiry = LocalDateTime.now().plus(ttlMinutes, ChronoUnit.MINUTES);
+
+            DistributedCacheEntry entry = existing
+                    .orElse(DistributedCacheEntry.builder().key(key).build());
+            entry.setValuePayload(payload);
+            entry.setExpiryTime(expiry);
+            entry.setLastAccessed(LocalDateTime.now());
+
+            cacheRepository.saveAndFlush(entry);
+            return true;
+        } catch (DataIntegrityViolationException e) {
+            log.debug("Concurrent insert detected for cache key: {}", key);
+            return false;
+        } catch (JsonProcessingException e) {
+            log.error("Error serializing cache value for key: {}", key, e);
+            return false;
+        }
+    }
+
+    @Transactional
     public Object get(String key) {
         return cacheRepository.findById(key).map(entry -> {
             if (entry.isExpired()) {
                 cacheRepository.delete(entry);
                 return null;
             }
-            entry.setLastAccessed(LocalDateTime.now());
-            cacheRepository.save(entry);
-            return entry.getValuePayload(); // Return raw string. For objects, user needs to deserialize.
+            return entry.getValuePayload();
         }).orElse(null);
     }
 
     @Transactional
     public void remove(String key) {
-        cacheRepository.deleteById(key);
+        cacheRepository.findById(key).ifPresent(cacheRepository::delete);
     }
     
     @Transactional

@@ -7,7 +7,6 @@ import com.carselling.oldcar.dto.car.PrivateCarDTO;
 import com.carselling.oldcar.dto.car.CarSearchCriteria;
 import com.carselling.oldcar.dto.car.CarAnalyticsResponse;
 import com.carselling.oldcar.dto.CarStatistics;
-import com.carselling.oldcar.dto.user.UserSummary;
 import com.carselling.oldcar.listener.VehicleSearchSyncListener.VehicleIndexEvent;
 import com.carselling.oldcar.model.Role;
 import com.carselling.oldcar.model.CarStatus;
@@ -19,6 +18,8 @@ import com.carselling.oldcar.exception.UnauthorizedActionException;
 import com.carselling.oldcar.exception.ResourceNotFoundException;
 import com.carselling.oldcar.exception.BusinessException;
 import com.carselling.oldcar.repository.CarRepository;
+import com.carselling.oldcar.repository.TemporaryFileRepository;
+import com.carselling.oldcar.repository.UploadedFileRepository;
 import com.carselling.oldcar.repository.UserRepository;
 import com.carselling.oldcar.repository.CarMasterRepository;
 import com.carselling.oldcar.b2.B2FileService;
@@ -50,13 +51,13 @@ import java.time.LocalDateTime;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.domain.Specification;
-import com.carselling.oldcar.service.file.ViewCountService;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -75,16 +76,13 @@ public class CarServiceImpl implements CarService {
     private final CarMasterRepository carMasterRepository;
     private final B2FileService b2FileService; // Injected instead of Firebase
     private final FileValidationService fileValidationService;
-    private final com.carselling.oldcar.repository.UploadedFileRepository uploadedFileRepository;
-    private final com.carselling.oldcar.repository.TemporaryFileRepository temporaryFileRepository;
+    private final UploadedFileRepository uploadedFileRepository;
+    private final TemporaryFileRepository temporaryFileRepository;
     private final MediaFinalizationService mediaFinalizationService;
     private final AuditLogService auditLogService;
     private final ViewCountService viewCountService;
     private final PlatformTransactionManager transactionManager;
-    private final org.springframework.context.ApplicationEventPublisher applicationEventPublisher;
-
-    private static final int MAX_VIDEO_COUNT = 1;
-    private static final int MAX_IMAGE_COUNT = 8;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
     /**
      * Get all vehicles with pagination
@@ -102,7 +100,7 @@ public class CarServiceImpl implements CarService {
             cars = carRepository.findAllPublicCars(Role.USER, Role.DEALER, DealerStatus.VERIFIED, pageable);
         }
 
-        return cars.map(this::convertToResponseV2);
+        return convertPageToResponses(cars);
     }
 
     /**
@@ -197,60 +195,12 @@ public class CarServiceImpl implements CarService {
 
     @Override
     public PublicCarDTO convertToPublicDTO(Car car) {
-        return PublicCarDTO.builder()
-                .id(car.getId())
-                .make(car.getMake())
-                .model(car.getModel())
-                .year(car.getYear())
-                .price(car.getPrice())
-                .imageUrl(car.getImageUrl())
-                .city(car.getOwner().getLocation())
-                .fuelType(car.getFuelType())
-                .transmission(car.getTransmission())
-                .mileage(car.getMileage())
-                .createdAt(car.getCreatedAt())
-                .build();
+        return CarDtoMapper.toPublicDTO(car);
     }
 
     @Override
     public PrivateCarDTO convertToPrivateDTO(Car car) {
-        PublicCarDTO publicDTO = convertToPublicDTO(car);
-        User owner = car.getOwner();
-
-        return PrivateCarDTO.builder()
-                .id(publicDTO.getId())
-                .make(publicDTO.getMake())
-                .model(publicDTO.getModel())
-                .year(publicDTO.getYear())
-                .price(publicDTO.getPrice())
-                .imageUrl(publicDTO.getImageUrl())
-                .city(publicDTO.getCity())
-                .fuelType(publicDTO.getFuelType())
-                .transmission(publicDTO.getTransmission())
-                .mileage(publicDTO.getMileage())
-                .createdAt(publicDTO.getCreatedAt())
-
-                .description(car.getDescription())
-                .images(car.getImages())
-                .numberOfOwners(car.getNumberOfOwners())
-                .color(car.getColor())
-                .owner(UserSummary.builder()
-                        .id(owner.getId())
-                        .username(owner.getUsername())
-                        .role(owner.getRole().name())
-                        .location(owner.getLocation())
-                        .build())
-                .sellerPhone(owner.getPhoneNumber())
-                .isFeatured(car.getIsFeatured())
-                .status(car.getStatus() != null ? car.getStatus().name() : null)
-                .mediaStatus(car.getMediaStatus() != null ? car.getMediaStatus().name() : null)
-                .isSold(car.getIsSold())
-                .isAvailable(car.getIsAvailable())
-                .isApproved(car.getIsApproved())
-                .viewCount(car.getViewCount())
-                .location(car.getLocation())
-                .updatedAt(car.getUpdatedAt())
-                .build();
+        return CarDtoMapper.toPrivateDTO(car);
     }
 
     /**
@@ -1333,11 +1283,10 @@ public class CarServiceImpl implements CarService {
         Page<Car> cars = carRepository.findAll(spec, pageable);
 
         // Apply owner role filtering and visibility checks
-        List<CarResponse> carResponses = cars.getContent().stream()
+        List<Car> visibleCars = cars.getContent().stream()
                 .filter(this::isVehicleVisible) // Ensure basic visibility rules still apply
-                .map(this::convertToResponseV2)
                 .collect(Collectors.toList());
-        return new PageImpl<>(carResponses, pageable, cars.getTotalElements());
+        return new PageImpl<>(convertListToResponses(visibleCars), pageable, cars.getTotalElements());
     }
 
     /**
@@ -1427,9 +1376,7 @@ public class CarServiceImpl implements CarService {
         List<Car> cars = carRepository.findAllById(longIds);
 
         // Convert to DTOs
-        return cars.stream()
-                .map(this::convertToResponseV2)
-                .collect(Collectors.toList());
+        return convertListToResponses(cars);
     }
 
     /**
@@ -1461,9 +1408,7 @@ public class CarServiceImpl implements CarService {
                 .limit(limit)
                 .collect(Collectors.toList());
 
-        return similarCars.stream()
-                .map(this::convertToResponseV2)
-                .collect(Collectors.toList());
+        return convertListToResponses(similarCars);
     }
 
     /**
@@ -1479,37 +1424,13 @@ public class CarServiceImpl implements CarService {
         User currentUser = authService.getCurrentUserOrNull();
         boolean isDealerOwner = currentUser != null && currentUser.getId().equals(dealerLongId);
 
-        List<Car> filteredCars;
+        List<Car> filteredCars = isDealerOwner
+                ? filterByDealerStatus(cars.getContent(), status)
+                : cars.getContent().stream()
+                        .filter(this::isVehicleVisible)
+                        .collect(Collectors.toList());
 
-        if (isDealerOwner) {
-            filteredCars = cars.getContent();
-
-            if (status != null && !status.isBlank()) {
-                String normalized = status.trim().toUpperCase();
-                filteredCars = filteredCars.stream().filter(car -> {
-                    if ("SOLD".equals(normalized)) {
-                        return Boolean.TRUE.equals(car.getIsSold());
-                    }
-                    if ("AVAILABLE".equals(normalized) || "ACTIVE".equals(normalized)) {
-                        return Boolean.TRUE.equals(car.getIsActive()) && !Boolean.TRUE.equals(car.getIsSold());
-                    }
-                    if ("INACTIVE".equals(normalized)) {
-                        return !Boolean.TRUE.equals(car.getIsActive());
-                    }
-                    return true;
-                }).collect(Collectors.toList());
-            }
-        } else {
-            filteredCars = cars.getContent().stream()
-                    .filter(this::isVehicleVisible)
-                    .collect(Collectors.toList());
-        }
-
-        List<CarResponse> carResponses = filteredCars.stream()
-                .map(this::convertToResponseV2)
-                .collect(Collectors.toList());
-
-        return new PageImpl<>(carResponses, pageable, cars.getTotalElements());
+        return new PageImpl<>(convertListToResponses(filteredCars), pageable, cars.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -1517,91 +1438,53 @@ public class CarServiceImpl implements CarService {
         log.debug("Getting dealer-owned vehicles for user: {} with status: {}", dealerId, status);
 
         Page<Car> cars = carRepository.findByOwnerIdOrCoOwnerId(dealerId, dealerId, pageable);
+        List<Car> filtered = filterByDealerStatus(cars.getContent(), status);
 
-        List<Car> filtered = cars.getContent();
-        if (status != null && !status.isBlank()) {
-            String normalized = status.trim().toUpperCase();
-            filtered = filtered.stream().filter(car -> {
-                if ("SOLD".equals(normalized)) {
-                    return Boolean.TRUE.equals(car.getIsSold());
-                }
-                if ("AVAILABLE".equals(normalized) || "ACTIVE".equals(normalized)) {
-                    return Boolean.TRUE.equals(car.getIsActive()) && !Boolean.TRUE.equals(car.getIsSold());
-                }
-                if ("INACTIVE".equals(normalized)) {
-                    return !Boolean.TRUE.equals(car.getIsActive());
-                }
-                return true;
-            }).collect(Collectors.toList());
-        }
-
-        List<CarResponse> carResponses = filtered.stream()
-                .map(this::convertToResponseV2)
-                .collect(Collectors.toList());
-
-        return new PageImpl<>(carResponses, pageable, cars.getTotalElements());
+        return new PageImpl<>(convertListToResponses(filtered), pageable, cars.getTotalElements());
     }
 
     // Helper methods
 
+    private List<Car> filterByDealerStatus(List<Car> cars, String status) {
+        if (status == null || status.isBlank()) {
+            return cars;
+        }
+        String normalized = status.trim().toUpperCase();
+        return cars.stream().filter(car -> switch (normalized) {
+            case "SOLD" -> Boolean.TRUE.equals(car.getIsSold());
+            case "AVAILABLE", "ACTIVE" -> Boolean.TRUE.equals(car.getIsActive()) && !Boolean.TRUE.equals(car.getIsSold());
+            case "INACTIVE" -> !Boolean.TRUE.equals(car.getIsActive());
+            default -> true;
+        }).collect(Collectors.toList());
+    }
+
+    private Page<CarResponse> convertPageToResponses(Page<Car> cars) {
+        Map<Long, Integer> activeListingsByOwner = new HashMap<>();
+        return cars.map(car -> {
+            int activeListings = activeListingsByOwner.computeIfAbsent(
+                    car.getOwner().getId(),
+                    ownerId -> (int) carRepository.countActiveCarsByOwnerId(ownerId));
+            return CarDtoMapper.toCarResponse(car, activeListings);
+        });
+    }
+
+    private List<CarResponse> convertListToResponses(List<Car> cars) {
+        Map<Long, Integer> activeListingsByOwner = new HashMap<>();
+        return cars.stream().map(car -> {
+            int activeListings = activeListingsByOwner.computeIfAbsent(
+                    car.getOwner().getId(),
+                    ownerId -> (int) carRepository.countActiveCarsByOwnerId(ownerId));
+            return CarDtoMapper.toCarResponse(car, activeListings);
+        }).collect(Collectors.toList());
+    }
+
     private CarResponse convertToResponseV2(Car car) {
-        User owner = car.getOwner();
-        return CarResponse.builder()
-                .id(String.valueOf(car.getId()))
-                .make(car.getMake())
-                .model(car.getModel())
-                .year(car.getYear())
-                .price(car.getPrice() != null ? car.getPrice().longValue() : 0L)
-                .mileage(car.getMileage() != null ? car.getMileage().longValue() : 0L)
-                .location(owner.getLocation())
-                .condition("Good") // Default value
-                .description(car.getDescription())
-                .images(car.getImages() != null ? new java.util.ArrayList<>(car.getImages())
-                        : new java.util.ArrayList<>())
-                .videoUrl(car.getVideoUrl())
-                .specifications(CarResponse.CarSpecifications.builder()
-                        .fuelType(car.getFuelType())
-                        .transmission(car.getTransmission())
-                        .color(car.getColor())
-                        .build())
-                .dealerId(owner.getId().toString())
-                .dealerName(owner.getUsername()) // or showroomName if available
-                .coOwnerId(car.getCoOwner() != null ? car.getCoOwner().getId().toString() : null)
-                .coOwnerName(car.getCoOwner() != null ? car.getCoOwner().getUsername() : null)
-                .isCoListed(car.getCoOwner() != null)
-                .coListedIn(List.of())
-                .views(car.getViewCount() != null ? (long) car.getViewCount() : 0L)
-                .inquiries(car.getInquiryCount() != null ? (long) car.getInquiryCount() : 0L)
-                .shares(car.getShareCount() != null ? (long) car.getShareCount() : 0L)
-                .status(getCarStatus(car))
-                .mediaStatus(car.getMediaStatus() != null ? car.getMediaStatus().name() : "NONE")
-                .isFeatured(Boolean.TRUE.equals(car.getIsFeatured()) &&
-                        (car.getFeaturedUntil() == null || car.getFeaturedUntil().isAfter(LocalDateTime.now())))
-                .isInspected(car.getIsInspected())
-                .verifiedDealer(owner.isDealerVerified())
-                .uploaderRole(owner.getRole().name())
-                .dealerRating(owner.getDealerRating())
-                .dealerReviewCount(owner.getDealerReviewCount())
-                .dealerActiveListings((int) carRepository.countActiveCarsByOwnerId(owner.getId()))
-                .createdAt(car.getCreatedAt())
-                .updatedAt(car.getUpdatedAt())
-                .build();
+        int activeListings = (int) carRepository.countActiveCarsByOwnerId(car.getOwner().getId());
+        return CarDtoMapper.toCarResponse(car, activeListings);
     }
 
     private String getCarStatus(Car car) {
-        if (Boolean.TRUE.equals(car.getIsSold())) {
-            return "Sold";
-        } else if (!Boolean.TRUE.equals(car.getIsAvailable()) && !Boolean.TRUE.equals(car.getIsActive())) {
-            // Fallback for logic
-            return "Processing";
-        } else if (!Boolean.TRUE.equals(car.getIsAvailable()) && Boolean.TRUE.equals(car.getIsActive())) {
-            // Active but not available = Reserved
-            return "Reserved";
-        } else if (Boolean.TRUE.equals(car.getIsActive())) {
-            return "Available";
-        } else {
-            return "Archived";
-        }
+        return CarDtoMapper.resolveCarStatus(car);
     }
 
     private boolean isAdmin(Long userId) {
@@ -1879,139 +1762,19 @@ public class CarServiceImpl implements CarService {
      * Throws BusinessException with user-friendly message for invalid IDs.
      */
     private Long parseCarId(String id) {
-        if (id == null || id.isBlank()) {
-            throw new BusinessException("Vehicle ID is required");
-        }
-        try {
-            return Long.parseLong(id.trim());
-        } catch (NumberFormatException e) {
-            throw new BusinessException("Invalid vehicle ID format: " + id);
-        }
+        return CarValidationHelper.parseCarId(id);
     }
 
-    /**
-     * Validate CreateCarRequest input fields.
-     */
-    /**
-     * Removed legacy validateCreateCarRequest in favor of generic
-     * validateCarRequest
-     */
-    // private void validateCreateCarRequest(CreateCarRequest request) {
-    // if (request == null) {
-    // throw new BusinessException("Vehicle data is required");
-    // }
-    // ...
-    // }
-
-    /**
-     * Validate UpdateCarRequest input fields.
-     */
-    /**
-     * Removed legacy validateUpdateCarRequest in favor of generic
-     * validateCarRequest
-     */
-    // private void validateUpdateCarRequest(UpdateCarRequest request) {
-    // ...
-    // }
-    // if(request==null)
-
-    // // Only validate fields if they are present (not null)
-    // int currentYear = LocalDateTime.now().getYear();if(request.getYear()!=null)
-    // {
-    // if (request.getYear() < 1900 || request.getYear() > currentYear + 1) {
-    // throw new BusinessException("Invalid year. Must be between 1900 and " +
-    // (currentYear + 1));
-    // if(request==null){throw new BusinessException("Vehicle data is required");}
-    // // Only validate fields if they are present (not null)
-    // int currentYear = LocalDateTime.now().getYear();if(request.getYear()!=null)
-    // {
-    // if (request.getYear() < 1900 || request.getYear() > currentYear + 1) {
-    // throw new BusinessException("Invalid year. Must be between 1900 and " +
-    // (currentYear + 1));
-    // }
-    // }if(request.getMileage()!=null)
-    // {
-    // if (request.getMileage() < 0 || request.getMileage() > 9999999) {
-    // throw new BusinessException("Invalid mileage. Must be between 0 and 9,999,999
-    // km");
-    // }
-    // }
-    // }
-
-    /**
-     * Validate car request input fields.
-     */
     private void validateCarRequest(CarRequest request) {
-        if (request == null) {
-            throw new BusinessException("Vehicle data is required");
-        }
-
-        // Year validation: 1900 to next year
-        int currentYear = LocalDateTime.now().getYear();
-        if (request.getYear() != null) {
-            if (request.getYear() < 1900 || request.getYear() > currentYear + 1) {
-                throw new BusinessException("Invalid year. Must be between 1900 and " + (currentYear + 1));
-            }
-        }
-
-        // Mileage validation: 0 to 9,999,999 km
-        if (request.getMileage() != null) {
-            if (request.getMileage() < 0 || request.getMileage() > 9999999) {
-                throw new BusinessException("Invalid mileage. Must be between 0 and 9,999,999 km");
-            }
-        }
+        CarValidationHelper.validateCarRequest(request);
     }
 
-    /**
-     * Validate mandatory fields for creation.
-     */
     private void validateMandatoryFields(CarRequest request) {
-        if (request == null) {
-            throw new BusinessException("Vehicle data is required");
-        }
-
-        // Make validation
-        if (request.getMake() == null || request.getMake().isBlank()) {
-            throw new BusinessException("Vehicle make is required");
-        }
-
-        // Model validation
-        if (request.getModel() == null || request.getModel().isBlank()) {
-            throw new BusinessException("Vehicle model is required");
-        }
+        CarValidationHelper.validateMandatoryFields(request);
     }
 
-    /**
-     * Status transition state machine.
-     * Defines which status transitions are allowed.
-     */
-    private static final Map<CarStatus, Set<CarStatus>> ALLOWED_STATUS_TRANSITIONS = Map.of(
-            CarStatus.PROCESSING,
-            EnumSet.of(CarStatus.PUBLISHED, CarStatus.PENDING_VERIFICATION, CarStatus.ARCHIVED, CarStatus.DELETED),
-            CarStatus.PENDING_VERIFICATION, EnumSet.of(CarStatus.PUBLISHED, CarStatus.ARCHIVED, CarStatus.DELETED),
-            CarStatus.PUBLISHED, EnumSet.of(CarStatus.SOLD, CarStatus.RESERVED, CarStatus.ARCHIVED, CarStatus.DELETED),
-            CarStatus.SOLD, EnumSet.of(CarStatus.ARCHIVED, CarStatus.DELETED),
-            CarStatus.RESERVED, EnumSet.of(CarStatus.PUBLISHED, CarStatus.SOLD, CarStatus.DELETED),
-            CarStatus.ARCHIVED, EnumSet.of(CarStatus.PUBLISHED, CarStatus.DELETED),
-            CarStatus.DRAFT, EnumSet.of(CarStatus.PROCESSING, CarStatus.PUBLISHED, CarStatus.DELETED),
-            CarStatus.DELETED, EnumSet.noneOf(CarStatus.class) // Terminal state
-    );
-
-    /**
-     * Validate status transition is allowed.
-     */
     private void validateStatusTransition(CarStatus currentStatus, CarStatus newStatus) {
-        if (currentStatus == newStatus) {
-            return; // No change, always allowed
-        }
-
-        Set<CarStatus> allowed = ALLOWED_STATUS_TRANSITIONS.get(currentStatus);
-        if (allowed == null || !allowed.contains(newStatus)) {
-            throw new BusinessException(
-                    String.format("Cannot transition from %s to %s. Allowed transitions: %s",
-                            currentStatus, newStatus,
-                            allowed != null ? allowed : "none"));
-        }
+        CarValidationHelper.validateStatusTransition(currentStatus, newStatus);
     }
 
     private Car findCarAndEnsureVersion(Long id) {
@@ -2032,21 +1795,7 @@ public class CarServiceImpl implements CarService {
         return car;
     }
 
-    /**
-     * Helper method to validate media limits.
-     * Centralizes logic for both creation and updates.
-     */
     private void validateMediaLimits(long newVideos, long newImages, boolean hasExistingVideo, int currentImageCount) {
-        long totalVideos = newVideos + (hasExistingVideo ? 1 : 0);
-        if (totalVideos > MAX_VIDEO_COUNT) {
-            throw new BusinessException("Maximum " + MAX_VIDEO_COUNT + " video allowed per vehicle"
-                    + (hasExistingVideo ? ". Please delete the existing video first." : ""));
-        }
-
-        if (currentImageCount + newImages > MAX_IMAGE_COUNT) {
-            throw new BusinessException(
-                    String.format("Maximum %d images allowed. Existing: %d, New: %d", MAX_IMAGE_COUNT,
-                            currentImageCount, newImages));
-        }
+        CarValidationHelper.validateMediaLimits(newVideos, newImages, hasExistingVideo, currentImageCount);
     }
 }

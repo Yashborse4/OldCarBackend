@@ -27,10 +27,9 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+import com.carselling.oldcar.util.PageableUtils;
 import java.util.List;
 import java.util.Map;
-
-import com.carselling.oldcar.util.PaginationUtil;
 
 /**
  * Admin Controller for administrative operations
@@ -96,7 +95,7 @@ public class AdminController {
                         }
                 }
 
-                Pageable pageable = PaginationUtil.createPageable(page, size, sort, direction);
+                Pageable pageable = PageableUtils.createPageable(page, size, sort, direction);
 
                 Page<UserResponse> users = adminService.getAllUsers(
                                 username, email, role, location, isActive, pageable);
@@ -213,7 +212,7 @@ public class AdminController {
                         }
                 }
 
-                Pageable pageable = PaginationUtil.createPageable(page, size, sort, direction);
+                Pageable pageable = PageableUtils.createPageable(page, size, sort, direction);
                 Page<UserResponse> dealers;
 
                 if (status != null) {
@@ -506,7 +505,7 @@ public class AdminController {
                         }
                 }
 
-                Pageable pageable = PaginationUtil.createPageable(page, size, sort, direction);
+                Pageable pageable = PageableUtils.createPageable(page, size, sort, direction);
                 Page<com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto> requests = dealerVerificationService
                                 .getRequestsByStatus(status, pageable);
 
