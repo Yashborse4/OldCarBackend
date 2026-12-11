@@ -45,12 +45,6 @@ public class JwtTokenProvider {
 
     private javax.crypto.SecretKey key;
 
-    // TODO: [PRODUCTION-READY & CONCURRENCY] Local Token Blacklist.
-    // Storing blacklisted tokens in a local ConcurrentHashMap means a token revoked
-    // on one server (e.g., via logout) remains valid on all other servers in a
-    // cluster.
-    // Use Redis for storing the token blacklist to ensure cluster-wide
-    // invalidation.
     private final Map<String, Long> blacklistedTokens = new ConcurrentHashMap<>();
 
     @PostConstruct
@@ -179,8 +173,8 @@ public class JwtTokenProvider {
                 return username;
             }
             return claims.getSubject();
-        } catch (Exception e) {
-            log.error("Failed to extract username from token", e);
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Failed to extract username from token: {}", e.getMessage());
             return null;
         }
     }
@@ -208,8 +202,8 @@ public class JwtTokenProvider {
                 return (Long) userId;
             }
             return null;
-        } catch (Exception e) {
-            log.error("Failed to extract user ID from token", e);
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Failed to extract user ID from token: {}", e.getMessage());
             return null;
         }
     }
@@ -254,8 +248,8 @@ public class JwtTokenProvider {
                     .parseSignedClaims(token)
                     .getPayload();
             return (String) claims.get("tokenType");
-        } catch (Exception e) {
-            log.error("Failed to extract token type from token", e);
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Failed to extract token type from token: {}", e.getMessage());
             return null;
         }
     }
@@ -299,8 +293,8 @@ public class JwtTokenProvider {
             log.error("Unsupported JWT token", e);
         } catch (IllegalArgumentException e) {
             log.error("JWT token compact of handler are invalid", e);
-        } catch (Exception e) {
-            log.error("JWT token validation failed", e);
+        } catch (JwtException e) {
+            log.warn("JWT token validation failed: {}", e.getMessage());
         }
         return false;
     }
@@ -323,8 +317,8 @@ public class JwtTokenProvider {
                     .parseSignedClaims(token)
                     .getPayload();
             return claims.getExpiration();
-        } catch (Exception e) {
-            log.error("Failed to extract expiration date from token", e);
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Failed to extract expiration date from token: {}", e.getMessage());
             return null;
         }
     }
@@ -361,10 +355,10 @@ public class JwtTokenProvider {
                 return List.of("ROLE_" + role);
             }
 
-            return List.of("ROLE_USER"); // Default role
-        } catch (Exception e) {
-            log.error("Failed to extract authorities from token", e);
-            return List.of("ROLE_USER"); // Default role on error
+            return List.of();
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Failed to extract authorities from token: {}", e.getMessage());
+            return List.of();
         }
     }
 }

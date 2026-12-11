@@ -1,9 +1,9 @@
 package com.carselling.oldcar.service;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -14,17 +14,21 @@ import java.util.concurrent.TimeUnit;
  * Uses Redis if available, falls back to InMemoryCacheService.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class IdempotencyService {
 
     @Value("${app.redis.enabled:true}")
     private boolean redisEnabled;
 
-    @Autowired(required = false)
-    private RedisTemplate<String, String> redisTemplate;
-
+    private final RedisTemplate<String, String> redisTemplate;
     private final DistributedFallbackCacheService distributedFallbackCacheService;
+
+    public IdempotencyService(
+            ObjectProvider<RedisTemplate<String, String>> redisTemplateProvider,
+            DistributedFallbackCacheService distributedFallbackCacheService) {
+        this.redisTemplate = redisTemplateProvider.getIfAvailable();
+        this.distributedFallbackCacheService = distributedFallbackCacheService;
+    }
 
     private static final long DEFAULT_EXPIRATION_MINUTES = 60 * 24; // 24 hours
 
@@ -43,7 +47,7 @@ public class IdempotencyService {
                 Boolean set = redisTemplate.opsForValue().setIfAbsent(fullKey, "PROCESSING", DEFAULT_EXPIRATION_MINUTES,
                         TimeUnit.MINUTES);
                 return Boolean.TRUE.equals(set);
-            } catch (Exception e) {
+            } catch (DataAccessException | IllegalStateException e) {
                 log.error("Redis error in IdempotencyService, falling back to database: {}", e.getMessage());
                 // Fallback to database cache
             }
@@ -74,7 +78,7 @@ public class IdempotencyService {
             try {
                 redisTemplate.delete(fullKey);
                 return;
-            } catch (Exception e) {
+            } catch (DataAccessException | IllegalStateException e) {
                 log.error("Redis error removing key: {}", e.getMessage());
             }
         }

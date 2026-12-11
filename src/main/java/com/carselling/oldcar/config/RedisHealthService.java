@@ -1,8 +1,9 @@
 package com.carselling.oldcar.config;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -28,11 +29,15 @@ public class RedisHealthService {
     @Value("${app.redis.health-check.enabled:true}")
     private boolean healthCheckEnabled;
 
-    @Autowired(required = false)
-    private RedisTemplate<String, Object> redisTemplate;
+    private final RedisTemplate<String, Object> redisTemplate;
+    private final RedisConnectionFactory redisConnectionFactory;
 
-    @Autowired(required = false)
-    private RedisConnectionFactory redisConnectionFactory;
+    public RedisHealthService(
+            ObjectProvider<RedisTemplate<String, Object>> redisTemplateProvider,
+            ObjectProvider<RedisConnectionFactory> redisConnectionFactoryProvider) {
+        this.redisTemplate = redisTemplateProvider.getIfAvailable();
+        this.redisConnectionFactory = redisConnectionFactoryProvider.getIfAvailable();
+    }
 
     private final AtomicBoolean redisHealthy = new AtomicBoolean(false);
     private final AtomicReference<String> lastError = new AtomicReference<>("Not yet checked");
@@ -49,7 +54,7 @@ public class RedisHealthService {
 
         try {
             checkRedisHealth();
-        } catch (Exception e) {
+        } catch (DataAccessException | IllegalStateException e) {
             log.warn("Error during scheduled Redis health check: {}", e.getMessage());
         }
     }

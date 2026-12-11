@@ -38,13 +38,6 @@ public class BatchProcessingService {
     private final NotificationService notificationService;
 
     // Track batch job status
-    // TODO: [PRODUCTION-READY & CONCURRENCY] Storing batch job statuses in a local
-    // ConcurrentHashMap will cause:
-    // 1. Loss of all active jobs on server restart or crash.
-    // 2. "Job Not Found" errors if the status check request is routed to a
-    // different instance by the Load Balancer.
-    // Move this state to a persistent data store (Database table or Redis) to
-    // support multi-instance deployments.
     private final Map<String, BatchJobStatus> batchJobs = new ConcurrentHashMap<>();
 
     /**

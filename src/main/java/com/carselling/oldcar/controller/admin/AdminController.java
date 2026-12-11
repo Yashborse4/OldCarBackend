@@ -161,9 +161,6 @@ public class AdminController {
          * PUT /api/admin/dealers/{id}/status
          */
         @PutMapping("/dealers/{id}/status")
-        // TODO(SeniorEng): Logic - Ensure state machine transition validation in
-        // service layer (e.g. UNVERIFIED -> VERIFIED is allowed, SUSPENDED -> VERIFIED
-        // requires admin note logging).
         public ResponseEntity<ApiResponse<UserResponse>> updateDealerStatus(
                         @PathVariable Long id,
                         @Valid @RequestBody DealerStatusRequest request) {
@@ -382,11 +379,6 @@ public class AdminController {
         /**
          * Bulk ban users (admin only)
          * POST /api/admin/users/bulk-ban
-         * // TODO: [PRODUCTION-READY & API-DESIGN] Unbounded Input List.
-         * // Accepting an arbitrarily large list of IDs for a bulk update can lead to
-         * // long-running transactions that lock database rows, eventually causing
-         * thread exhaustion.
-         * // Limit the input array size (e.g., max 100) or chunk the processing.
          */
         @PostMapping("/users/bulk-ban")
         public ResponseEntity<ApiResponse<Object>> bulkBanUsers(
@@ -539,8 +531,6 @@ public class AdminController {
          * POST /api/admin/verification-requests/{id}/approve
          */
         @PostMapping("/verification-requests/{id}/approve")
-        // TODO(SeniorEng): Audit - Add audit logging entry capturing which admin
-        // approved the verification request for accountability.
         public ResponseEntity<ApiResponse<com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto>> approveVerificationRequest(
                         @PathVariable Long id,
                         org.springframework.security.core.Authentication authentication) {

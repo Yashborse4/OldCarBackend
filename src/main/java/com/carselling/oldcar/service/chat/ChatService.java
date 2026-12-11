@@ -121,57 +121,7 @@ public class ChatService {
      * Internal conversion with pre-fetched last message and unread count
      */
     private ChatRoomDto convertToRoomDto(ChatRoom chatRoom, ChatMessage lastMessage, Long unreadCount) {
-        // Optimization: Filter participants in memory to avoid N+1 DB calls
-        // findChatRoomsWithParticipants already eagerly fetches participants via
-        // EntityGraph
-        // For getChatDetails, accessing getParticipants() triggers one Lazy load which
-        // is acceptable
-        List<ChatParticipant> participants = chatRoom.getParticipants() != null
-                ? chatRoom.getParticipants().stream()
-                        .filter(ChatParticipant::isActive)
-                        .collect(Collectors.toList())
-                : List.of();
-
-        return ChatRoomDto.builder()
-                .id(chatRoom.getId())
-                .name(chatRoom.getName())
-                .description(chatRoom.getDescription())
-                .type(chatRoom.getType().name())
-                .createdBy(ChatRoomDto.CreatedBy.builder()
-                        .id(chatRoom.getCreatedBy().getId())
-                        .username(chatRoom.getCreatedBy().getUsername())
-                        .email(chatRoom.getCreatedBy().getEmail())
-                        .build())
-                .isActive(chatRoom.isActive())
-                .carId(chatRoom.getCar() != null ? chatRoom.getCar().getId() : null)
-                .createdAt(chatRoom.getCreatedAt())
-                .updatedAt(chatRoom.getUpdatedAt())
-                .lastActivityAt(chatRoom.getLastActivityAt())
-                .participantCount(participants.size())
-                .unreadCount(unreadCount)
-                .lastMessage(lastMessage != null ? ChatRoomDto.LastMessage.builder()
-                        .id(lastMessage.getId())
-                        .content(lastMessage.getContent())
-                        .messageType(lastMessage.getMessageType().name())
-                        .sender(lastMessage.getSender() != null ? ChatRoomDto.LastMessage.Sender.builder()
-                                .id(lastMessage.getSender().getId())
-                                .username(lastMessage.getSender().getUsername())
-                                .build() : null)
-                        .createdAt(lastMessage.getCreatedAt())
-                        .build() : null)
-                .status(chatRoom.getStatus() != null ? chatRoom.getStatus().name() : null)
-                .leadScore(chatRoom.getLeadScore())
-                .buyerName(chatRoom.getBuyerName())
-                .buyerPhone(chatRoom.getBuyerPhone())
-                .carInfo(chatRoom.getCar() != null ? ChatRoomDto.CarInfo.builder()
-                        .id(chatRoom.getCar().getId())
-                        .title(chatRoom.getCar().getFullName())
-                        .price(chatRoom.getCar().getPrice() != null ? chatRoom.getCar().getPrice().doubleValue() : 0.0)
-                        .imageUrl(chatRoom.getCar().getImages() != null && !chatRoom.getCar().getImages().isEmpty()
-                                ? chatRoom.getCar().getImages().get(0)
-                                : null)
-                        .build() : null)
-                .build();
+        return ChatDtoMapper.toRoomDto(chatRoom, lastMessage, unreadCount);
     }
 
     /**
@@ -760,9 +710,6 @@ public class ChatService {
 
         chatAuthorizationService.assertCanViewChat(userId, chatId);
 
-        // TODO(SeniorEng): Performance/Scale - DB LIKE queries for message search will
-        // degrade performance at scale. Migrate chat search to a dedicated Full-Text
-        // Search engine (e.g., Elasticsearch).
         Page<ChatMessage> messages = chatMessageRepository
                 .searchInChat(chatId, query, pageable);
 
@@ -1172,67 +1119,11 @@ public class ChatService {
     }
 
     private ChatMessageDto convertToMessageDto(ChatMessage message) {
-        ChatMessageDto.ChatMessageDtoBuilder builder = ChatMessageDto.builder()
-                .id(message.getId())
-                .chatRoomId(message.getChatRoom().getId())
-                .sender(message.getSender() != null ? ChatMessageDto.Sender.builder()
-                        .id(message.getSender().getId())
-                        .username(message.getSender().getUsername())
-                        .build() : null)
-                .content(message.getContent())
-                .messageType(message.getMessageType().name())
-                .isEdited(message.isEdited())
-                .isDeleted(message.isDeleted())
-                .createdAt(message.getCreatedAt())
-                .updatedAt(message.getUpdatedAt())
-                .editedAt(message.getEditedAt());
-
-        // Handle reply to message
-        if (message.getReplyTo() != null) {
-            builder.replyTo(ChatMessageDto.ReplyTo.builder()
-                    .id(message.getReplyTo().getId())
-                    .content(message.getReplyTo().getContent())
-                    .senderUsername(
-                            message.getReplyTo().getSender() != null ? message.getReplyTo().getSender().getUsername()
-                                    : "System")
-                    .messageType(message.getReplyTo().getMessageType().name())
-                    .build());
-        }
-
-        // Handle file attachment
-        if (message.getFileUrl() != null) {
-            builder.fileAttachment(ChatMessageDto.FileAttachment.builder()
-                    .fileUrl(message.getFileUrl())
-                    .fileName(message.getFileName())
-                    .fileSize(message.getFileSize())
-                    .mimeType(message.getMimeType())
-                    .build());
-        }
-
-        // Handle delivery status if available
-        if (message.getDeliveryStatus() != null) {
-            builder.deliveryStatus(message.getDeliveryStatus().name());
-        }
-
-        return builder.build();
+        return ChatDtoMapper.toMessageDto(message);
     }
 
     private ChatParticipantDto convertToParticipantDto(ChatParticipant participant) {
-        return ChatParticipantDto.builder()
-                .id(participant.getId())
-                .user(ChatParticipantDto.UserInfo.builder()
-                        .id(participant.getUser().getId())
-                        .username(participant.getUser().getUsername())
-                        .email(participant.getUser().getEmail())
-                        .displayName(participant.getUser().getDisplayName())
-                        .systemRole(participant.getUser().getRole().name())
-                        .phoneNumber(participant.getUser().getPhoneNumber())
-                        .build())
-                .role(participant.getRole().name())
-                .joinedAt(participant.getJoinedAt())
-                .lastActivityAt(participant.getLastActivityAt())
-                .isActive(participant.isActive())
-                .build();
+        return ChatDtoMapper.toParticipantDto(participant);
     }
 
     // Additional required methods for controller compatibility

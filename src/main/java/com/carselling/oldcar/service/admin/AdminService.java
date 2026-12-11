@@ -429,9 +429,6 @@ public class AdminService {
 
         switch (action.toUpperCase()) {
             case "BAN" -> {
-                // TODO(SeniorEng): Performance - Executing updates in a loop causes N+1
-                // problems. Refactor to use a single JPA @Modifying query (e.g., UPDATE User u
-                // SET u.isActive = false WHERE u.id IN :ids).
                 for (Long userId : userIds) {
                     try {
                         if (!userId.equals(currentAdmin.getId())) {

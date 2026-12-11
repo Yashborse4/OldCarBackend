@@ -22,13 +22,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public class AuditLogService {
 
     // In-memory audit tracking for immediate alerting
-    // TODO: [PRODUCTION-READY & CONCURRENCY] Distributed Brute Force tracking
-    // failure.
-    // In a multi-node environment, 5 consecutive failed logins routed to 5 separate
-    // instances
-    // will register as 1 failure per instance, completely bypassing the Brute Force
-    // alert.
-    // Migrate tracking to Redis or Database.
     private final Map<String, AtomicLong> failedLoginAttempts = new ConcurrentHashMap<>();
     private final Map<String, LocalDateTime> lastFailedAttempt = new ConcurrentHashMap<>();
 

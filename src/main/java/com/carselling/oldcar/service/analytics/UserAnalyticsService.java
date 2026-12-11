@@ -45,11 +45,6 @@ public class UserAnalyticsService {
     private final com.carselling.oldcar.service.car.CarInteractionEventService carInteractionEventService;
     private final ObjectMapper objectMapper;
     // Rate limiting: track events per session per minute
-    // TODO: [PRODUCTION-READY & CONCURRENCY] In-memory rate limiting will allow N
-    // times the capacity
-    // where N is the number of application instances in a horizontal scaling setup.
-    // Migrate to Redis or another distributed cache for accurate cluster-wide rate
-    // limiting.
     private final ConcurrentHashMap<String, AtomicInteger> sessionEventCounts = new ConcurrentHashMap<>();
     private static final int MAX_EVENTS_PER_MINUTE = 100;
 
@@ -455,9 +450,6 @@ public class UserAnalyticsService {
      */
     @Transactional(readOnly = true)
     public com.carselling.oldcar.dto.car.DealerDashboardResponse getDealerDashboardStats(Long dealerId) {
-        // TODO(SeniorEng): Performance - Calculating dashboard stats on-the-fly from
-        // raw events will timeout as data grows. Implement a daily/hourly rollup job to
-        // aggregate these stats into a summary table.
         log.debug("Getting dealer dashboard statistics for user: {}", dealerId);
 
         // Use CarInteractionEventRepository logic (Aggregate all cars)

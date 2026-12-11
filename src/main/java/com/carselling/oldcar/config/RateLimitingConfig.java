@@ -3,8 +3,10 @@ package com.carselling.oldcar.config;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -59,8 +61,11 @@ public class RateLimitingConfig {
     @Value("${app.redis.enabled:true}")
     private boolean redisEnabled;
 
-    @Autowired(required = false)
-    private RedisConnectionFactory redisConnectionFactory;
+    private final RedisConnectionFactory redisConnectionFactory;
+
+    public RateLimitingConfig(ObjectProvider<RedisConnectionFactory> redisConnectionFactoryProvider) {
+        this.redisConnectionFactory = redisConnectionFactoryProvider.getIfAvailable();
+    }
 
     public enum RateLimitPriority {
         CRITICAL(1.0),      // Never throttled unless system is Down
@@ -89,30 +94,27 @@ public class RateLimitingConfig {
 
     @Bean
     public RateLimitService rateLimitService(
-            @Autowired(required = false) StringRedisTemplate rateLimitRedisTemplate,
+            ObjectProvider<StringRedisTemplate> rateLimitRedisTemplateProvider,
             RoleLimitsConfig roleLimits) {
 
-        boolean useRedis = redisEnabled && rateLimitRedisTemplate != null;
-        if (useRedis) {
+        StringRedisTemplate rateLimitRedisTemplate = rateLimitRedisTemplateProvider.getIfAvailable();
+        if (redisEnabled && rateLimitRedisTemplate != null) {
             try {
-                // Test connection
-                if (rateLimitRedisTemplate != null && rateLimitRedisTemplate.getConnectionFactory() != null) {
-                    rateLimitRedisTemplate.getConnectionFactory().getConnection().ping();
-                } else {
+                if (rateLimitRedisTemplate.getConnectionFactory() == null) {
                     log.warn("Redis Connection Factory is null, falling back to local Bucket4j");
-                    useRedis = false;
+                } else {
+                    try (RedisConnection connection = rateLimitRedisTemplate.getConnectionFactory().getConnection()) {
+                        connection.ping();
+                    }
+                    log.info("Redis is available. Using global token bucket for rate limiting.");
+                    return new RedisRateLimitService(roleLimits, capacity, refillPeriodMinutes, rateLimitRedisTemplate,
+                            rateLimitingEnabled);
                 }
-                log.info(
-                        "Redis is available. Using GLOBAL REST-based token bucket for Rate Limiting (NGINX cluster safe).");
-                return new RedisRateLimitService(roleLimits, capacity, refillPeriodMinutes, rateLimitRedisTemplate,
-                        rateLimitingEnabled);
-            } catch (Exception e) {
+            } catch (DataAccessException | IllegalStateException e) {
                 log.warn("Redis ping failed, falling back to local Bucket4j memory cache: {}", e.getMessage());
-                useRedis = false;
             }
         } else {
-            log.info(
-                    "Redis disabled or unavailable. Using LOCAL Bucket4j memory cache. BEWARE: Local Rate Limiting Multiplier effect behind NGINX.");
+            log.info("Redis disabled or unavailable. Using local Bucket4j memory cache.");
         }
 
         return new LocalBucket4jRateLimitService(roleLimits, capacity, refillPeriodMinutes, rateLimitingEnabled);

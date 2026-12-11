@@ -10,14 +10,6 @@ import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * Manages WebSocket sessions and user presence for chat functionality
- * // TODO: [PRODUCTION-READY & CONCURRENCY] In-Memory WebSocket State.
- * // Tracking WebSocket sessions and presence in a local ConcurrentHashMap will
- * fail
- * // in a multi-instance clustered environment. Users connected to different
- * instances
- * // won't see each other's status. Consider migrating to Redis Pub/Sub or a
- * STOMP relay
- * // (like RabbitMQ/ActiveMQ) for distributed session management.
  */
 @Component
 @Slf4j

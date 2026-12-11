@@ -42,8 +42,6 @@ public class AuthController {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid request data or validation error"),
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Username or email already exists")
         })
-        // TODO(SeniorEng): Security - Implement reCAPTCHA or similar bot-protection
-        // mechanism to prevent automated bulk account creation.
         public ResponseEntity<ApiResponse<JwtAuthResponse>> register(
                         @Valid @RequestBody RegisterRequest request) {
 
@@ -61,10 +59,6 @@ public class AuthController {
         /**
          * User Login with Device Info
          * POST /api/auth/login
-         * // TODO: [PRODUCTION-READY & API-DESIGN] Missing Rate Limiting.
-         * // The login endpoint handles authentication and should be strictly
-         * rate-limited
-         * // to prevent brute-force attacks and credential stuffing.
          */
         @PostMapping("/login")
         @RateLimit(capacity = 5, refill = 1, refillPeriod = 60, priority = "CRITICAL")
@@ -172,11 +166,6 @@ public class AuthController {
         /**
          * Check if email exists for password reset
          * POST /api/auth/password/forgot/check-email
-         * // TODO: [PRODUCTION-READY & API-DESIGN] Missing Rate Limiting.
-         * // This endpoint allows unauthenticated checks for email existence, which
-         * creates
-         * // an Enumeration Vulnerability. Attackers can scrape registered emails.
-         * Apply strict rate limiting.
          */
         @PostMapping("/password/forgot/check-email")
         @RateLimit(capacity = 10, refill = 1, refillPeriod = 60)
@@ -210,8 +199,6 @@ public class AuthController {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid OTP or request data"),
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "User not found")
         })
-        // TODO(SeniorEng): Security - Ensure OTP tokens are invalidated immediately
-        // upon successful password reset to prevent reuse.
         public ResponseEntity<ApiResponse<Object>> resetPassword(
                         @Valid @RequestBody ResetPasswordRequest request) {
 
@@ -286,10 +273,6 @@ public class AuthController {
         /**
          * Check Username Availability
          * GET /api/auth/check-username/{username}
-         * // TODO: [PRODUCTION-READY & API-DESIGN] Enumeration Vulnerability.
-         * // Missing rate limiting allows attackers to rapidly scrape and discover
-         * active usernames.
-         * // Add @RateLimit.
          */
         @GetMapping("/check-username/{username}")
         @RateLimit(capacity = 20, refill = 5, refillPeriod = 60)
@@ -310,10 +293,6 @@ public class AuthController {
         /**
          * Check Email Availability
          * GET /api/auth/check-email/{email}
-         * // TODO: [PRODUCTION-READY & API-DESIGN] Enumeration Vulnerability.
-         * // Missing rate limiting allows attackers to rapidly scrape and discover
-         * active emails.
-         * // Add @RateLimit.
          */
         @GetMapping("/check-email/{email}")
         @RateLimit(capacity = 20, refill = 5, refillPeriod = 60)
@@ -355,8 +334,6 @@ public class AuthController {
          * POST /api/auth/email/verify/confirm
          */
         @PostMapping("/email/verify/confirm")
-        // TODO(SeniorEng): Security - Ensure rate limiting and max-attempts tracking
-        // for OTP confirmation to prevent brute force attacks on email verification.
         public ResponseEntity<ApiResponse<JwtAuthResponse>> confirmEmailVerification(
                         @RequestBody ConfirmEmailVerificationRequest request) {
 

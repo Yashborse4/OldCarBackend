@@ -270,8 +270,10 @@ public class RedisConfig implements CachingConfigurer {
      * Redis health check service
      */
     @Bean
-    public RedisHealthService redisHealthService() {
-        return new RedisHealthService();
+    public RedisHealthService redisHealthService(
+            org.springframework.beans.factory.ObjectProvider<RedisTemplate<String, Object>> redisTemplateProvider,
+            org.springframework.beans.factory.ObjectProvider<RedisConnectionFactory> redisConnectionFactoryProvider) {
+        return new RedisHealthService(redisTemplateProvider, redisConnectionFactoryProvider);
     }
 
     /**

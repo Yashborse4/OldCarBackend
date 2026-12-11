@@ -53,6 +53,9 @@ public class SecurityConfig {
     @Value("${app.cors.max-age:3600}")
     private long corsMaxAge;
 
+    @Value("${app.security.expose-swagger:false}")
+    private boolean exposeSwagger;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http,
             JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint,
@@ -98,7 +101,11 @@ public class SecurityConfig {
                         // Actuator base-path is /management (see application-prod.yml)
                         // Only expose the health endpoint publicly; everything else requires ADMIN
                         .requestMatchers("/management/health").permitAll()
-                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**").permitAll()
+                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/**")
+                        .access((authentication, context) -> new org.springframework.security.authorization.AuthorizationDecision(
+                                exposeSwagger || (authentication.get() != null
+                                        && authentication.get().getAuthorities().stream()
+                                                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority())))))
 
                         // Search API is public
                         .requestMatchers("/api/search/**").permitAll()
@@ -160,10 +167,8 @@ public class SecurityConfig {
 
     @Bean
     public DaoAuthenticationProvider authenticationProvider(CustomUserDetailsService userDetailsService) {
-        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider();
-        authProvider.setUserDetailsService(userDetailsService);
+        DaoAuthenticationProvider authProvider = new DaoAuthenticationProvider(userDetailsService);
         authProvider.setPasswordEncoder(passwordEncoder());
-        authProvider.setHideUserNotFoundExceptions(false); // For better error messages
         return authProvider;
     }
 
@@ -188,12 +193,17 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         if (corsAllowedOrigins != null && !corsAllowedOrigins.isBlank()) {
-            configuration.setAllowedOriginPatterns(Arrays.stream(corsAllowedOrigins.split(","))
+            List<String> origins = Arrays.stream(corsAllowedOrigins.split(","))
                     .map(String::trim)
                     .filter(origin -> !origin.isEmpty())
-                    .collect(Collectors.toList()));
+                    .collect(Collectors.toList());
+            if (corsAllowCredentials && origins.contains("*")) {
+                throw new IllegalStateException(
+                        "CORS wildcard '*' cannot be combined with allow-credentials=true");
+            }
+            configuration.setAllowedOriginPatterns(origins);
         } else {
-            configuration.setAllowedOriginPatterns(List.of("*"));
+            configuration.setAllowedOriginPatterns(List.of());
         }
 
         if (corsAllowedMethods != null && !corsAllowedMethods.isBlank()) {

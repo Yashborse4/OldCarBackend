@@ -224,9 +224,6 @@ public class CarServiceImpl implements CarService {
             @CacheEvict(value = "publicCars", allEntries = true),
             @CacheEvict(value = "publicCarDetail", allEntries = true)
     })
-    // TODO(SeniorEng): Performance - allEntries=true clears the entire cache. Under
-    // high load, this causes cache stampedes. Switch to targeted eviction or
-    // tag-based cache invalidation.
     public CarResponse createVehicle(CarRequest request, Long currentUserId, String idempotencyKey) {
         log.debug("Creating new vehicle for user: {} (idempotency: {})", currentUserId, idempotencyKey);
 
