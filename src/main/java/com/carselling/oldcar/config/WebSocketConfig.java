@@ -39,6 +39,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final com.carselling.oldcar.security.CustomUserDetailsService userDetailsService;
     private final WebSocketAuthInterceptor webSocketAuthInterceptor;
 
+    @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origin-patterns:http://localhost:3000,http://localhost:8080,https://*.wheeldeals.co.in,https://wheeldeals.co.in}")
+    private String[] allowedOriginPatterns;
+
     /**
      * Configure message broker for WebSocket communication
      */
@@ -64,7 +67,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         // Register the WebSocket endpoint with SockJS fallback
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns("*")
+                .setAllowedOriginPatterns(allowedOriginPatterns)
                 .withSockJS()
                 .setSessionCookieNeeded(false)
                 .setHeartbeatTime(25000)
@@ -72,7 +75,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
         // Also register without SockJS for native WebSocket clients
         registry.addEndpoint("/ws-native")
-                .setAllowedOriginPatterns("*");
+                .setAllowedOriginPatterns(allowedOriginPatterns);
 
 
         log.info("WebSocket STOMP endpoints registered at /ws");

@@ -1,5 +1,10 @@
 # Development Environment Configuration
 
+server:
+  port: 9000
+  error:
+    include-stacktrace: always
+
 spring:
   # Database Configuration for Development
   datasource:
@@ -10,13 +15,8 @@ spring:
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 20000
-  # Server Configuration for Development
-  server:
-    port: 9000
-  error:
-    include-stacktrace: always
-    leak-detection-threshold: 30000
-    auto-commit: true
+      leak-detection-threshold: 30000
+      auto-commit: true
 
   # JPA Configuration for Development
   jpa:

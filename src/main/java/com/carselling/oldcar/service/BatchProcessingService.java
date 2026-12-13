@@ -67,11 +67,11 @@ public class BatchProcessingService {
 
                 processBatch(batch, user, processedCount, successCount, errorCount, errors);
 
-                // Update status
+                // Update status with snapshot copy to avoid concurrent reads seeing mid-mutation list
                 status.setProcessedRecords(processedCount.get());
                 status.setSuccessCount(successCount.get());
                 status.setErrorCount(errorCount.get());
-                status.setErrors(errors);
+                status.setErrors(new ArrayList<>(errors));
 
                 // Small delay to prevent overwhelming the system
                 Thread.sleep(100);

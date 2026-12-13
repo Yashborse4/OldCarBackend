@@ -5,7 +5,10 @@ import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -46,6 +49,11 @@ public class JwtTokenProvider {
     private javax.crypto.SecretKey key;
 
     private final Map<String, Long> blacklistedTokens = new ConcurrentHashMap<>();
+
+    private static final String BLACKLIST_KEY_PREFIX = "jwt:blacklist:";
+
+    @Autowired(required = false)
+    private StringRedisTemplate redisTemplate;
 
     @PostConstruct
     public void init() {
@@ -213,14 +221,36 @@ public class JwtTokenProvider {
             return;
         }
 
-        long ttlSeconds = getTimeToExpiration(token);
-        long expiresAtMillis = System.currentTimeMillis() + Math.max(ttlSeconds, 0) * 1000L;
+        long ttlSeconds = Math.max(getTimeToExpiration(token), 1L);
+        if (redisTemplate != null) {
+            try {
+                redisTemplate.opsForValue().set(
+                        BLACKLIST_KEY_PREFIX + token,
+                        "1",
+                        java.time.Duration.ofSeconds(ttlSeconds));
+                return;
+            } catch (Exception e) {
+                log.debug("Redis blacklist unavailable, falling back to local map: {}", e.getMessage());
+            }
+        }
+
+        long expiresAtMillis = System.currentTimeMillis() + ttlSeconds * 1000L;
         blacklistedTokens.put(token, expiresAtMillis);
     }
 
     public boolean isTokenBlacklisted(String token) {
         if (token == null) {
             return false;
+        }
+
+        if (redisTemplate != null) {
+            try {
+                if (Boolean.TRUE.equals(redisTemplate.hasKey(BLACKLIST_KEY_PREFIX + token))) {
+                    return true;
+                }
+            } catch (Exception e) {
+                log.debug("Redis blacklist lookup unavailable, checking local map: {}", e.getMessage());
+            }
         }
 
         Long expiresAtMillis = blacklistedTokens.get(token);
@@ -235,6 +265,12 @@ public class JwtTokenProvider {
         }
 
         return true;
+    }
+
+    @Scheduled(fixedRate = 300_000L)
+    public void purgeExpiredBlacklistedTokens() {
+        long now = System.currentTimeMillis();
+        blacklistedTokens.entrySet().removeIf(entry -> entry.getValue() <= now);
     }
 
     /**

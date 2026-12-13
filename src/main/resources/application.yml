@@ -55,7 +55,7 @@ management:
 # Application Specific Configuration
 app:
   redis:
-    clear-on-startup: ${REDIS_CLEAR_ON_STARTUP:true}
+    clear-on-startup: ${REDIS_CLEAR_ON_STARTUP:false}
   email:
     from: ${EMAIL_FROM:}
   google:

@@ -57,6 +57,8 @@ class CarServiceImplTest {
     @Mock
     private ViewCountService viewCountService;
     @Mock
+    private CarStatsService carStatsService;
+    @Mock
     private PlatformTransactionManager transactionManager;
     @Mock
     private ApplicationEventPublisher applicationEventPublisher;

@@ -292,7 +292,7 @@ public class UserController {
         public ResponseEntity<ApiResponse<com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto>> submitVerificationRequest(
                         @Valid @RequestBody com.carselling.oldcar.dto.dealer.DealerVerificationRequestDto request,
                         org.springframework.security.core.Authentication authentication) {
-                com.carselling.oldcar.model.User dealer = (com.carselling.oldcar.model.User) authentication
+                com.carselling.oldcar.security.UserPrincipal dealer = (com.carselling.oldcar.security.UserPrincipal) authentication
                                 .getPrincipal();
                 log.info("Dealer {} submitting verification request via /api/user/dealer-verification", dealer.getId());
                 com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto response = dealerVerificationService
@@ -314,7 +314,7 @@ public class UserController {
         @io.swagger.v3.oas.annotations.Operation(summary = "Get verification status", description = "Get current dealer verification status")
         public ResponseEntity<ApiResponse<com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto>> getMyVerificationStatus(
                         org.springframework.security.core.Authentication authentication) {
-                com.carselling.oldcar.model.User dealer = (com.carselling.oldcar.model.User) authentication
+                com.carselling.oldcar.security.UserPrincipal dealer = (com.carselling.oldcar.security.UserPrincipal) authentication
                                 .getPrincipal();
                 log.info("Dealer {} getting verification status via /api/user/dealer-verification", dealer.getId());
                 com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto response = dealerVerificationService

@@ -25,7 +25,7 @@ public class EnquiryController {
     private final EnquiryService enquiryService;
 
     @PostMapping
-    @PreAuthorize("hasRole('USER')")
+    @PreAuthorize("hasAnyRole('USER', 'DEALER', 'ADMIN')")
     public ResponseEntity<ApiResponse<Enquiry>> createEnquiry(
             @Valid @RequestBody EnquiryRequestDto request,
             Authentication authentication) {
@@ -47,7 +47,7 @@ public class EnquiryController {
     }
 
     @GetMapping("/my")
-    @PreAuthorize("hasRole('USER')")
+    @PreAuthorize("hasAnyRole('USER', 'DEALER', 'ADMIN')")
     public ResponseEntity<ApiResponse<Page<Enquiry>>> getMyEnquiries(
             Pageable pageable,
             Authentication authentication) {
@@ -74,9 +74,13 @@ public class EnquiryController {
     @PreAuthorize("hasAnyRole('DEALER', 'ADMIN')")
     public ResponseEntity<ApiResponse<Enquiry>> updateStatus(
             @PathVariable Long id,
-            @RequestParam Enquiry.EnquiryStatus status) {
+            @RequestParam Enquiry.EnquiryStatus status,
+            Authentication authentication) {
         
-        Enquiry enquiry = enquiryService.updateEnquiryStatus(id, status);
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        boolean isAdmin = principal.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        Enquiry enquiry = enquiryService.updateEnquiryStatus(id, status, principal.getId(), isAdmin);
         return ResponseEntity.ok(ApiResponse.success("Status updated", enquiry));
     }
 }

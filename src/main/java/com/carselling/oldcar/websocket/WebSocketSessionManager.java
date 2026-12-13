@@ -7,6 +7,9 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Manages WebSocket sessions and user presence for chat functionality
@@ -29,6 +32,13 @@ public class WebSocketSessionManager {
 
     // Map of userId to their current typing status per chat room
     private final Map<Long, Map<Long, Boolean>> userTypingStatus = new ConcurrentHashMap<>();
+
+    // Shared daemon scheduler for clearing typing indicators (avoids leaking Timer threads)
+    private final ScheduledExecutorService typingScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "ws-typing-cleaner");
+        t.setDaemon(true);
+        return t;
+    });
 
     /**
      * Add a new user session
@@ -157,19 +167,15 @@ public class WebSocketSessionManager {
 
         // Auto-clear typing status after 5 seconds if still typing
         if (isTyping) {
-            Timer timer = new Timer();
-            timer.schedule(new TimerTask() {
-                @Override
-                public void run() {
-                    Map<Long, Boolean> typingInRooms = userTypingStatus.get(userId);
-                    if (typingInRooms != null) {
-                        Boolean currentStatus = typingInRooms.get(chatRoomId);
-                        if (Boolean.TRUE.equals(currentStatus)) {
-                            typingInRooms.put(chatRoomId, false);
-                        }
+            typingScheduler.schedule(() -> {
+                Map<Long, Boolean> typingInRooms = userTypingStatus.get(userId);
+                if (typingInRooms != null) {
+                    Boolean currentStatus = typingInRooms.get(chatRoomId);
+                    if (Boolean.TRUE.equals(currentStatus)) {
+                        typingInRooms.put(chatRoomId, false);
                     }
                 }
-            }, 5000); // 5 seconds
+            }, 5, TimeUnit.SECONDS);
         }
 
         log.debug("Set typing status for user {} in chat room {} to {}", userId, chatRoomId, isTyping);

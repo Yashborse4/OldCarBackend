@@ -123,12 +123,12 @@ public class WebSocketEventListener {
      */
     private void broadcastUserOnlineStatus(Long userId, boolean isOnline) {
         try {
-            // Create presence update message
-            Map<String, Object> presenceUpdate = Map.of(
-                    "userId", userId,
-                    "isOnline", isOnline,
-                    "timestamp", System.currentTimeMillis(),
-                    "lastSeen", sessionManager.getUserLastSeen(userId).orElse(null));
+            // Create presence update message (HashMap allows null lastSeen)
+            Map<String, Object> presenceUpdate = new java.util.HashMap<>();
+            presenceUpdate.put("userId", userId);
+            presenceUpdate.put("isOnline", isOnline);
+            presenceUpdate.put("timestamp", System.currentTimeMillis());
+            presenceUpdate.put("lastSeen", sessionManager.getUserLastSeen(userId).orElse(null));
 
             // Broadcast to all users who might be interested in this user's presence
             // In a real implementation, you might want to only broadcast to

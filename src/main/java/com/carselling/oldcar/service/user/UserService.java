@@ -449,7 +449,7 @@ public class UserService {
         }
 
         // Restrict others to Admin or Self
-        return false;
+        return currentUser != null && (currentUser.hasRole(Role.ADMIN) || currentUser.getId().equals(targetUser.getId()));
     }
 
     private boolean canUpdateUserProfile(User currentUser, User targetUser) {

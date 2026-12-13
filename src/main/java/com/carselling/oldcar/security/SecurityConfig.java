@@ -93,6 +93,9 @@ public class SecurityConfig {
                         .requestMatchers("/favicon.ico", "/error").permitAll()
                         .requestMatchers("/static/**", "/public/**").permitAll()
 
+                        // Authenticated auth endpoints (MUST come before /api/auth/** permitAll)
+                        .requestMatchers(HttpMethod.POST, "/api/auth/change-password").authenticated()
+
                         // Authentication (Login, Register, OTP)
                         .requestMatchers("/api/auth/**").permitAll()
 
@@ -141,6 +144,12 @@ public class SecurityConfig {
                         // Public Car Viewing & Search - AFTER protected endpoints
                         .requestMatchers(HttpMethod.GET, "/api/cars", "/api/cars/*", "/api/cars/**")
                         .permitAll()
+
+                        // Public Guest Recommendations & Car Interaction Tracking
+                        .requestMatchers(HttpMethod.POST, "/api/recommendations/guest").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/recommendations/similar/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/cars/*/stats", "/api/cars/*/view",
+                                "/api/cars/*/share", "/api/cars/events").permitAll()
 
                         // Admin Only
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

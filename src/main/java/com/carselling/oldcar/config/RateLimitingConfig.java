@@ -324,6 +324,7 @@ public class RateLimitingConfig {
         private final int defaultCapacity;
         private final int defaultRefillPeriodMinutes;
         private final boolean enabled;
+        private static final int MAX_LOCAL_BUCKETS = 50_000;
         private final ConcurrentMap<String, Bucket> buckets = new ConcurrentHashMap<>();
 
         public LocalBucket4jRateLimitService(RoleLimitsConfig roleLimits, int capacity, int refillPeriodMinutes, boolean enabled) {
@@ -340,7 +341,7 @@ public class RateLimitingConfig {
 
         @Override
         public CheckResult allow(String key, int tokens) {
-            return allow(key, defaultCapacity, defaultCapacity, defaultRefillPeriodMinutes, RateLimitPriority.NORMAL, 1.0);
+            return allowInternal(key, defaultCapacity, defaultCapacity, defaultRefillPeriodMinutes, Math.max(1, tokens));
         }
 
         @Override
@@ -372,6 +373,10 @@ public class RateLimitingConfig {
             if (!enabled)
                 return new CheckResult(true, limitCapacity);
             try {
+                if (buckets.size() >= MAX_LOCAL_BUCKETS && !buckets.containsKey(key)) {
+                    buckets.clear();
+                    log.warn("Local rate-limit bucket cache hit {} entries; cleared to prevent OOM", MAX_LOCAL_BUCKETS);
+                }
                 Bucket bucket = buckets.computeIfAbsent(key, k -> Bucket.builder()
                         .addLimit(Bandwidth.builder()
                                 .capacity(limitCapacity)

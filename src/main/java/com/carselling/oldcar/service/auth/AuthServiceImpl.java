@@ -800,6 +800,37 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
+     * Change password for an authenticated user after verifying current password.
+     */
+    @Override
+    @Transactional
+    public void changePassword(Long userId, ChangePasswordRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AuthenticationFailedException("User not found", AuthError.INVALID_CREDENTIALS));
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new AuthenticationFailedException("Current password is incorrect", AuthError.INVALID_CREDENTIALS);
+        }
+
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("New password must be different from your current password");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setUpdatedAt(LocalDateTime.now());
+        user.setAccountNonLocked(true);
+        user.setFailedLoginAttempts(0);
+        user.setAccountLockedAt(null);
+
+        // Revoke existing refresh tokens on password change
+        refreshTokenRepository.deleteByUser(user);
+        userRepository.save(user);
+        evictUserCache(user);
+
+        log.info("Password changed successfully for user ID: {}", userId);
+    }
+
+    /**
      * Logout (Revoke DB Token)
      */
     @Transactional

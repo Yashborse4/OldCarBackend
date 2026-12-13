@@ -1,11 +1,13 @@
 package com.carselling.oldcar.filter;
 
+import jakarta.annotation.PreDestroy;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
@@ -18,26 +20,31 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Idempotency Filter
  * Prevents duplicate processing of state-changing requests (POST, PUT, PATCH)
- * using an Idempotency-Key header.
+ * carrying an Idempotency-Key header.
  */
 @Component
 @Slf4j
 public class IdempotencyFilter extends OncePerRequestFilter {
 
     private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+    private static final int MAX_CACHE_ENTRIES = 10_000;
+    private static final long TTL_MILLIS = TimeUnit.HOURS.toMillis(24);
 
-    // In-memory cache for idempotency keys (Key -> CachedResponse)
-    // In production, this should be backed by Redis
     private final Map<String, CachedResponse> cache = new ConcurrentHashMap<>();
-
-    // Cleanup scheduler
-    private final ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService cleanupScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "idempotency-cleanup");
+        t.setDaemon(true);
+        return t;
+    });
 
     public IdempotencyFilter() {
-        // Schedule cleanup every minute to remove expired keys
         cleanupScheduler.scheduleAtFixedRate(this::cleanupExpiredKeys, 1, 1, TimeUnit.MINUTES);
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        cleanupScheduler.shutdownNow();
     }
 
     @Override
@@ -45,7 +52,6 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
 
         String method = request.getMethod();
-        // Only apply to state-changing methods
         if (!"POST".equalsIgnoreCase(method) && !"PUT".equalsIgnoreCase(method) && !"PATCH".equalsIgnoreCase(method)) {
             filterChain.doFilter(request, response);
             return;
@@ -57,55 +63,66 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Check if key exists in cache
-        CachedResponse cachedResponse = cache.get(idempotencyKey);
+        String scopedKey = buildScopedKey(method, request.getRequestURI(), idempotencyKey);
+        CachedResponse cachedResponse = cache.get(scopedKey);
         if (cachedResponse != null) {
-            log.info("Returning cached response for Idempotency-Key: {}", idempotencyKey);
-            returnCachedResponse(response, cachedResponse);
-            return;
+            if (cachedResponse.expiry() > System.currentTimeMillis()) {
+                log.debug("Returning cached response for Idempotency-Key: {}", idempotencyKey);
+                returnCachedResponse(response, cachedResponse);
+                return;
+            }
+            cache.remove(scopedKey, cachedResponse);
         }
 
-        // Wrap response to capture content
         ContentCachingResponseWrapper responseWrapper = new ContentCachingResponseWrapper(response);
 
         try {
             filterChain.doFilter(request, responseWrapper);
         } finally {
-            // Cache successful responses (2xx) or specific error cases if needed
-            // Only cache if processing actually happened (not 500s usually, but strict
-            // idempotency might dictate otherwise)
-            // For now, caching 200-299 responses
             int status = responseWrapper.getStatus();
             if (status >= 200 && status < 300) {
-                byte[] responseBody = responseWrapper.getContentAsByteArray();
-                CachedResponse newCache = new CachedResponse(status, responseBody,
-                        System.currentTimeMillis() + TimeUnit.HOURS.toMillis(24)); // 24h TTL
-                cache.put(idempotencyKey, newCache);
+                if (cache.size() >= MAX_CACHE_ENTRIES) {
+                    cleanupExpiredKeys();
+                }
+                if (cache.size() < MAX_CACHE_ENTRIES) {
+                    byte[] responseBody = responseWrapper.getContentAsByteArray();
+                    String contentType = responseWrapper.getContentType();
+                    cache.put(scopedKey, new CachedResponse(
+                            status,
+                            contentType != null ? contentType : "application/json",
+                            responseBody,
+                            System.currentTimeMillis() + TTL_MILLIS));
+                }
             }
-            // IMPORTANT: Copy content back to original response
             responseWrapper.copyBodyToResponse();
         }
     }
 
+    private String buildScopedKey(String method, String uri, String idempotencyKey) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String principal = (auth != null && auth.isAuthenticated() && auth.getName() != null)
+                ? auth.getName()
+                : "anonymous";
+        return principal + ":" + method.toUpperCase() + ":" + uri + ":" + idempotencyKey;
+    }
+
     private void returnCachedResponse(HttpServletResponse response, CachedResponse cachedResponse) throws IOException {
-        response.setStatus(cachedResponse.status);
-        response.setContentType("application/json"); // Assuming JSON for now
-        response.getOutputStream().write(cachedResponse.body);
+        response.setStatus(cachedResponse.status());
+        response.setContentType(cachedResponse.contentType());
+        response.getOutputStream().write(cachedResponse.body());
     }
 
     private void cleanupExpiredKeys() {
         long now = System.currentTimeMillis();
-        cache.entrySet().removeIf(entry -> entry.getValue().expiry < now);
+        cache.entrySet().removeIf(entry -> entry.getValue().expiry() <= now);
     }
 
-    private record CachedResponse(int status, byte[] body, long expiry) {
+    private record CachedResponse(int status, String contentType, byte[] body, long expiry) {
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        // Skip for public endpoints or endpoints where idempotency might be
-        // tricky/unwanted
         return path.startsWith("/api/auth/") || path.startsWith("/ws");
     }
 }

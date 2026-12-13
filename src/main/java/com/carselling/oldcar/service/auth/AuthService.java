@@ -32,6 +32,8 @@ public interface AuthService {
 
     void resetPassword(ResetPasswordRequest request);
 
+    void changePassword(Long userId, ChangePasswordRequest request);
+
     void logout(String token);
 
     boolean isUsernameAvailable(String username);

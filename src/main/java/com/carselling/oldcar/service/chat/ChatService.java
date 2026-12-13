@@ -39,7 +39,7 @@ public class ChatService {
     private final ChatMessageRepository chatMessageRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final ChatParticipantRepository chatParticipantRepository;
-    private final ChatGroupInviteRepository chatGroupInviteRepository;
+    private final ChatGroupInviteService chatGroupInviteService;
     private final UserRepository userRepository;
     private final CarRepository carRepository;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
@@ -415,25 +415,7 @@ public class ChatService {
     }
 
     private int calculateInitialLeadScore(User buyer, String message) {
-        int score = 50; // Base score
-
-        // Bonus for verified email
-        if (Boolean.TRUE.equals(buyer.getIsEmailVerified())) {
-            score += 10;
-        }
-
-        // Bonus for having phone number (dummy check as field might not exist on User
-        // entity yet)
-        if (buyer.getPhoneNumber() != null && !buyer.getPhoneNumber().isEmpty()) {
-            score += 20;
-        }
-
-        // Message length analysis
-        if (message != null && message.length() > 50) {
-            score += 5;
-        }
-
-        return Math.min(100, score);
+        return ChatLeadScoringHelper.calculateInitialLeadScore(buyer, message);
     }
 
     /**
@@ -910,92 +892,20 @@ public class ChatService {
      * Invite user to group chat
      */
     public void inviteUserToGroup(Long chatId, String username, Long inviterId) {
-        log.info("Inviting user {} to chat ID: {} by inviter ID: {}", username, chatId, inviterId);
-
-        ChatRoom chatRoom = chatAuthorizationService.assertCanViewChat(inviterId, chatId);
-        chatAuthorizationService.assertIsAdmin(inviterId, chatId);
-
-        if (chatRoom.getType() != ChatRoom.ChatType.GROUP && chatRoom.getType() != ChatRoom.ChatType.DEALER_NETWORK) {
-            throw new BusinessException("Invites only supported for group chats");
-        }
-
-        User invitee = userRepository.findByUsername(username)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
-
-        // Check if already a participant
-        if (chatParticipantRepository.findByChatRoomIdAndUserId(chatId, invitee.getId()).isPresent()) {
-            throw new BusinessException("User is already a participant");
-        }
-
-        // Check if invite already exists
-        if (chatGroupInviteRepository.existsByChatRoomIdAndInviteeId(chatId, invitee.getId())) {
-            throw new BusinessException("Invite already pending for this user");
-        }
-
-        ChatGroupInvite invite = ChatGroupInvite.builder()
-                .chatRoom(chatRoom)
-                .inviter(getUserById(inviterId))
-                .invitee(invitee)
-                .build();
-
-        chatGroupInviteRepository.save(invite);
-        log.info("Invite sent successfully");
+        chatGroupInviteService.inviteUserToGroup(chatId, username, inviterId);
     }
 
-    /**
-     * Accept group invite
-     */
     public void acceptGroupInvite(Long inviteId, Long userId) {
-        log.info("Accepting invite ID: {} by user ID: {}", inviteId, userId);
-
-        ChatGroupInvite invite = chatGroupInviteRepository.findById(inviteId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invite not found"));
-
-        if (!invite.getInvitee().getId().equals(userId)) {
-            throw new AccessDeniedException("This invite is not for you");
-        }
-
-        // Add to group
-        addParticipant(invite.getChatRoom(), invite.getInvitee(), ChatParticipant.ParticipantRole.MEMBER);
-
-        // Delete invite data as requested
-        chatGroupInviteRepository.delete(invite);
-        log.info("Invite accepted and deleted");
+        chatGroupInviteService.acceptGroupInvite(inviteId, userId);
     }
 
-    /**
-     * Reject group invite
-     */
     public void rejectGroupInvite(Long inviteId, Long userId) {
-        log.info("Rejecting invite ID: {} by user ID: {}", inviteId, userId);
-
-        ChatGroupInvite invite = chatGroupInviteRepository.findById(inviteId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invite not found"));
-
-        if (!invite.getInvitee().getId().equals(userId)) {
-            throw new AccessDeniedException("This invite is not for you");
-        }
-
-        // Delete invite data
-        chatGroupInviteRepository.delete(invite);
-        log.info("Invite rejected and deleted");
+        chatGroupInviteService.rejectGroupInvite(inviteId, userId);
     }
 
-    /**
-     * Get pending invites for user
-     */
     @Transactional(readOnly = true)
     public List<GroupInviteDto> getPendingInvites(Long userId) {
-        return chatGroupInviteRepository.findByInviteeId(userId).stream()
-                .map(invite -> GroupInviteDto.builder()
-                        .id(invite.getId())
-                        .chatRoomId(invite.getChatRoom().getId())
-                        .chatRoomName(invite.getChatRoom().getName())
-                        .inviterId(invite.getInviter().getId())
-                        .inviterName(invite.getInviter().getDisplayName())
-                        .createdAt(invite.getCreatedAt())
-                        .build())
-                .collect(Collectors.toList());
+        return chatGroupInviteService.getPendingInvites(userId);
     }
 
     /**

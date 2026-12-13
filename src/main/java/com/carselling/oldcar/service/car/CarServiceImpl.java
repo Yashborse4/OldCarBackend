@@ -81,6 +81,7 @@ public class CarServiceImpl implements CarService {
     private final MediaFinalizationService mediaFinalizationService;
     private final AuditLogService auditLogService;
     private final ViewCountService viewCountService;
+    private final CarStatsService carStatsService;
     private final PlatformTransactionManager transactionManager;
     private final ApplicationEventPublisher applicationEventPublisher;
 
@@ -1338,29 +1339,12 @@ public class CarServiceImpl implements CarService {
     /**
      * Track vehicle view
      */
-    @org.springframework.scheduling.annotation.Async
-    @Transactional
     public void trackVehicleView(String id) {
-        log.debug("Tracking view for vehicle: {}", id);
-        try {
-            Long carId = parseCarId(id);
-            carRepository.incrementViewCount(carId);
-        } catch (Exception e) {
-            log.warn("Failed to increment view count for car {}: {}", id, e.getMessage());
-        }
+        carStatsService.trackVehicleView(id);
     }
 
-    /**
-     * Track vehicle inquiry
-     */
     public void trackVehicleInquiry(String id) {
-        log.debug("Tracking inquiry for vehicle: {}", id);
-
-        Car car = carRepository.findById(Long.parseLong(id))
-                .orElseThrow(() -> new ResourceNotFoundException("Car", "id", id));
-
-        car.setInquiryCount(car.getInquiryCount() != null ? (long) car.getInquiryCount() + 1L : 1L);
-        carRepository.save(car);
+        carStatsService.trackVehicleInquiry(id);
     }
 
     @Override
@@ -1380,13 +1364,7 @@ public class CarServiceImpl implements CarService {
      * Track vehicle share
      */
     public void trackVehicleShare(String id, String platform) {
-        log.debug("Tracking share for vehicle: {} on platform: {}", id, platform);
-
-        Car car = carRepository.findById(Long.parseLong(id))
-                .orElseThrow(() -> new ResourceNotFoundException("Car", "id", id));
-
-        car.incrementShareCount();
-        carRepository.save(car);
+        carStatsService.trackVehicleShare(id, platform);
     }
 
     /**
@@ -1533,56 +1511,11 @@ public class CarServiceImpl implements CarService {
      */
     @Transactional(readOnly = true)
     public CarStatistics getCarStatistics() {
-        log.debug("Getting car statistics for admin dashboard");
-
-        long totalCars = carRepository.count();
-        long activeCars = carRepository.countByIsActive(true);
-        long soldCars = carRepository.countByIsSold(true);
-        long featuredCars = carRepository.countByIsFeaturedTrueAndFeaturedUntilAfter(LocalDateTime.now());
-
-        // Calculate new cars in last 7 days
-        LocalDateTime sevenDaysAgo = LocalDateTime.now().minusDays(7);
-        long newCarsLast7Days = carRepository.countCarsCreatedSince(sevenDaysAgo);
-
-        return CarStatistics.builder()
-                .totalCars(totalCars)
-                .activeCars(activeCars)
-                .soldCars(soldCars)
-                .featuredCars(featuredCars)
-                .inactiveCars(totalCars - activeCars)
-                .newCarsLast7Days(newCarsLast7Days)
-                .lastUpdated(LocalDateTime.now())
-                .build();
+        return carStatsService.getCarStatistics();
     }
 
-    /**
-     * Increment specific car statistic
-     */
     public void incrementCarStat(String id, String statType) {
-        Car car = carRepository.findById(Long.parseLong(id))
-                .orElseThrow(() -> new ResourceNotFoundException("Car", "id", id));
-
-        switch (statType) {
-            case "video_play":
-                car.incrementVideoPlayCount();
-                break;
-            case "image_swipe":
-                car.incrementImageSwipeCount();
-                break;
-            case "contact_click":
-                car.incrementContactClickCount();
-                break;
-            case "share":
-                car.incrementShareCount();
-                break;
-            case "view":
-                car.incrementViewCount();
-                break;
-            default:
-                throw new IllegalArgumentException("Invalid stat type: " + statType);
-        }
-
-        carRepository.save(car);
+        carStatsService.incrementCarStat(id, statType);
     }
 
     @Override

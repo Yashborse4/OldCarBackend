@@ -23,7 +23,7 @@ public class WebConfig implements WebMvcConfigurer {
                 registry.addInterceptor(rateLimitingInterceptor)
                                 .addPathPatterns("/api/**")
                                 .excludePathPatterns(
-                                                "/actuator/health",
+                                                "/management/health",
                                                 "/swagger-ui/**",
                                                 "/v3/api-docs/**");
 

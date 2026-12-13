@@ -181,12 +181,16 @@ public class RateLimitingInterceptor implements HandlerInterceptor {
             log.trace("Could not retrieve user from security context", e);
         }
 
+        // Prefer X-Real-IP (set by Nginx to verified client IP) over client-spoofable X-Forwarded-For prefix
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.trim().isEmpty()) {
+            return "ip:" + realIp.trim();
+        }
         String forwardedFor = request.getHeader("X-Forwarded-For");
         if (forwardedFor != null && !forwardedFor.trim().isEmpty()) {
-            return "ip:" + forwardedFor.split(",")[0].trim();
+            String[] parts = forwardedFor.split(",");
+            return "ip:" + parts[parts.length - 1].trim();
         }
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null) return "ip:" + realIp;
         
         return "ip:" + request.getRemoteAddr();
     }

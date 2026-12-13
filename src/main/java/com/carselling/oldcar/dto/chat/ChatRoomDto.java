@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * DTO for Chat Room information
@@ -27,6 +28,7 @@ public class ChatRoomDto {
     private LocalDateTime updatedAt;
     private LocalDateTime lastActivityAt;
     private int participantCount;
+    private List<ChatParticipantDto> participants;
     private LastMessage lastMessage;
     private Integer maxParticipants;
     private Long unreadCount;

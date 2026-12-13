@@ -36,6 +36,7 @@ public class AuthController {
          * POST /api/auth/register
          */
         @PostMapping("/register")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
         @io.swagger.v3.oas.annotations.Operation(summary = "Register user", description = "Register a new user account")
         @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "User registered successfully"),
@@ -61,7 +62,7 @@ public class AuthController {
          * POST /api/auth/login
          */
         @PostMapping("/login")
-        @RateLimit(capacity = 5, refill = 1, refillPeriod = 60, priority = "CRITICAL")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
         @io.swagger.v3.oas.annotations.Operation(summary = "Login user", description = "Authenticate user and return JWT tokens")
         @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Login successful"),
@@ -86,7 +87,7 @@ public class AuthController {
          * POST /api/auth/google
          */
         @PostMapping("/google")
-        @RateLimit(capacity = 5, refill = 1, refillPeriod = 60, priority = "CRITICAL")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
         @io.swagger.v3.oas.annotations.Operation(summary = "Login with Google", description = "Authenticate user using Google ID token")
         @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Login successful"),
@@ -111,6 +112,7 @@ public class AuthController {
          * POST /api/auth/refresh-token
          */
         @PostMapping("/refresh-token")
+        @RateLimit(capacity = 10, refill = 5, refillPeriod = 1, priority = "CRITICAL")
         @io.swagger.v3.oas.annotations.Operation(summary = "Refresh token", description = "Get a new access token using a refresh token")
         @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Token refreshed successfully"),
@@ -193,6 +195,7 @@ public class AuthController {
          * POST /api/auth/password/reset
          */
         @PostMapping("/password/reset")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
         @io.swagger.v3.oas.annotations.Operation(summary = "Reset password", description = "Reset user password using OTP")
         @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Password reset successful"),
@@ -209,6 +212,31 @@ public class AuthController {
                 return ResponseEntity.ok(ApiResponse.success(
                                 "Password reset successful",
                                 "Your password has been reset successfully. You can now login with your new password."));
+        }
+
+        /**
+         * Change password for authenticated user
+         * POST /api/auth/change-password
+         */
+        @PostMapping("/change-password")
+        @org.springframework.security.access.prepost.PreAuthorize("isAuthenticated()")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
+        @io.swagger.v3.oas.annotations.Operation(summary = "Change password", description = "Change password for the currently authenticated user")
+        @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Password changed successfully"),
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid password format or same as current password"),
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized or incorrect current password")
+        })
+        public ResponseEntity<ApiResponse<java.util.Map<String, String>>> changePassword(
+                        @Valid @RequestBody ChangePasswordRequest request) {
+
+                Long userId = com.carselling.oldcar.util.SecurityUtils.getCurrentUserId();
+                authService.changePassword(userId, request);
+
+                return ResponseEntity.ok(ApiResponse.success(
+                                "Password changed successfully",
+                                "Your password has been updated. Please log in again on other devices.",
+                                java.util.Map.of("message", "Password changed successfully")));
         }
 
         /**
@@ -334,6 +362,7 @@ public class AuthController {
          * POST /api/auth/email/verify/confirm
          */
         @PostMapping("/email/verify/confirm")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
         public ResponseEntity<ApiResponse<JwtAuthResponse>> confirmEmailVerification(
                         @RequestBody ConfirmEmailVerificationRequest request) {
 
@@ -357,6 +386,7 @@ public class AuthController {
          * POST /api/auth/login/otp/confirm
          */
         @PostMapping("/login/otp/confirm")
+        @RateLimit(capacity = 5, refill = 1, refillPeriod = 1, priority = "CRITICAL")
         public ResponseEntity<ApiResponse<JwtAuthResponse>> confirmLoginOtp(
                         @Valid @RequestBody ConfirmLoginOtpRequest request) {
 

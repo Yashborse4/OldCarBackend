@@ -184,26 +184,64 @@ public class CarMediaController {
          */
         @PutMapping("/{id}/media/images/{index}")
         @PreAuthorize("hasAnyRole('USER', 'DEALER', 'ADMIN')")
-        @io.swagger.v3.oas.annotations.Operation(summary = "Replace image", description = "Replace a specific image by index with a new URL")
+        @io.swagger.v3.oas.annotations.Operation(summary = "Replace image", description = "Replace a specific image by index with a new tempFileId or URL")
         public ResponseEntity<ApiResponse<CarResponse>> replaceImage(
                         @PathVariable String id,
                         @PathVariable int index,
-                        @RequestBody java.util.Map<String, String> body) {
+                        @RequestBody java.util.Map<String, Object> body) {
 
-                String newImageUrl = body.get("imageUrl");
-                if (newImageUrl == null || newImageUrl.isBlank()) {
+                Long tempFileId = null;
+                if (body.get("tempFileId") != null) {
+                        tempFileId = Long.valueOf(body.get("tempFileId").toString());
+                }
+                String newImageUrl = body.get("imageUrl") != null ? body.get("imageUrl").toString() : null;
+                if (tempFileId == null && (newImageUrl == null || newImageUrl.isBlank())) {
                         return ResponseEntity.badRequest().body(ApiResponse.error(
-                                        "Missing imageUrl",
-                                        "Request body must contain 'imageUrl' field"));
+                                        "Missing imageUrl or tempFileId",
+                                        "Request body must contain 'tempFileId' or 'imageUrl' field"));
                 }
 
-                log.info("Replacing image at index {} for car {}", index, id);
+                log.info("Replacing image at index {} for car {} (tempFileId={}, imageUrl={})", index, id, tempFileId,
+                                newImageUrl != null);
                 Long currentUserId = SecurityUtils.getCurrentUserId();
-                CarResponse updatedCar = carService.replaceCarImage(id, index, null, newImageUrl, currentUserId);
+                CarResponse updatedCar = carService.replaceCarImage(id, index, tempFileId, newImageUrl, currentUserId);
 
                 return ResponseEntity.ok(ApiResponse.success(
                                 "Image replaced successfully",
                                 "Image has been updated on your vehicle",
+                                updatedCar));
+        }
+
+        /**
+         * Replace the video on a car
+         * PUT /api/cars/{id}/media/video
+         */
+        @PutMapping("/{id}/media/video")
+        @PreAuthorize("hasAnyRole('USER', 'DEALER', 'ADMIN')")
+        @io.swagger.v3.oas.annotations.Operation(summary = "Replace video", description = "Replace the video on a vehicle with a new tempFileId or URL")
+        public ResponseEntity<ApiResponse<CarResponse>> replaceVideo(
+                        @PathVariable String id,
+                        @RequestBody java.util.Map<String, Object> body) {
+
+                Long tempFileId = null;
+                if (body.get("tempFileId") != null) {
+                        tempFileId = Long.valueOf(body.get("tempFileId").toString());
+                }
+                String newVideoUrl = body.get("videoUrl") != null ? body.get("videoUrl").toString() : null;
+                if (tempFileId == null && (newVideoUrl == null || newVideoUrl.isBlank())) {
+                        return ResponseEntity.badRequest().body(ApiResponse.error(
+                                        "Missing videoUrl or tempFileId",
+                                        "Request body must contain 'tempFileId' or 'videoUrl' field"));
+                }
+
+                log.info("Replacing video for car {} (tempFileId={}, videoUrl={})", id, tempFileId,
+                                newVideoUrl != null);
+                Long currentUserId = SecurityUtils.getCurrentUserId();
+                CarResponse updatedCar = carService.replaceCarVideo(id, tempFileId, newVideoUrl, currentUserId);
+
+                return ResponseEntity.ok(ApiResponse.success(
+                                "Video replaced successfully",
+                                "Video has been updated on your vehicle",
                                 updatedCar));
         }
 

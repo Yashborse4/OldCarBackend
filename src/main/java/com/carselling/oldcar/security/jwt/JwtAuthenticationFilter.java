@@ -49,8 +49,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                     UserDetails userDetails = userDetailsService.loadUserByUsername(username);
 
-                    // Additional validation - ensure token is still valid for this user
-                    if (userDetails != null && !isTokenBlacklisted(jwt)) {
+                    // Additional validation - ensure account is active/unlocked and token is not revoked
+                    if (userDetails != null
+                            && userDetails.isEnabled()
+                            && userDetails.isAccountNonLocked()
+                            && !isTokenBlacklisted(jwt)) {
                         UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                                 userDetails,
                                 null,
@@ -66,8 +69,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String jwt = getJwtFromRequest(request);
             String username = null;
             try {
-                if (jwt != null) username = tokenProvider.getUsernameFromToken(jwt);
-            } catch (Exception ignore) {}
+                if (jwt != null) {
+                    username = tokenProvider.getUsernameFromToken(jwt);
+                }
+            } catch (RuntimeException ignore) {
+                log.trace("Could not extract username while handling auth failure: {}", ignore.getMessage());
+            }
             
             log.error("Authentication failed for user {}: {}", 
                     (username != null ? username : "unknown"), 
@@ -109,9 +116,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
 
-        // Skip JWT filter for public endpoints
-        return path.startsWith("/api/auth/") ||
-                path.startsWith("/actuator/") ||
+        // Skip JWT filter for public endpoints (keep /api/auth/change-password filtered)
+        return (path.startsWith("/api/auth/") && !path.equals("/api/auth/change-password")) ||
+                path.startsWith("/management/health") ||
                 path.startsWith("/h2-console/") ||
                 path.startsWith("/swagger-") ||
                 path.startsWith("/v3/api-docs") ||

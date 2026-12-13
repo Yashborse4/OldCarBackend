@@ -44,7 +44,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ApiResponse<Object>> handleResourceNotFoundException(
                         ResourceNotFoundException ex, HttpServletRequest request) {
 
-                log.error("Resource not found: {}", ex.getMessage(), ex);
+                log.warn("Resource not found: {}", ex.getMessage());
 
                 ApiResponse<Object> response = ApiResponse.builder()
                                 .timestamp(LocalDateTime.now())
@@ -61,7 +61,7 @@ public class GlobalExceptionHandler {
         public ResponseEntity<ApiResponse<Object>> handleResourceAlreadyExistsException(
                         ResourceAlreadyExistsException ex, HttpServletRequest request) {
 
-                log.error("Resource already exists: {}", ex.getMessage(), ex);
+                log.warn("Resource already exists: {}", ex.getMessage());
 
                 String message = determineConflictMessage(ex.getMessage());
 

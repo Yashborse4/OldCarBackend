@@ -35,7 +35,7 @@ public class NotificationController {
      */
     @PostMapping("/devices/register")
     @PreAuthorize("isAuthenticated()") // Changed from hasRole('USER') to allow all authenticated
-    @RateLimit(capacity = 5, refill = 1, refillPeriod = 60) // 5 per minute
+    @RateLimit(capacity = 5, refill = 1, refillPeriod = 1) // 5 per minute
     @Operation(summary = "Register device for push notifications")
     public ResponseEntity<ApiResponse<String>> registerDevice(
             @Valid @RequestBody RegisterDeviceRequest request,
@@ -115,7 +115,7 @@ public class NotificationController {
 
     @PostMapping("/broadcast")
     @PreAuthorize("hasRole('ADMIN')")
-    @RateLimit(capacity = 1, refill = 1, refillPeriod = 60) // 1 broadcast per minute
+    @RateLimit(capacity = 1, refill = 1, refillPeriod = 1) // 1 broadcast per minute
     @Operation(summary = "Broadcast notification", description = "Send notification to ALL active users in background chunks")
     public ResponseEntity<ApiResponse<Void>> broadcastNotification(
             @RequestBody Map<String, String> payload) {

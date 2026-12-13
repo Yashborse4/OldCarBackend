@@ -42,8 +42,12 @@ public class RecommendationController {
     @Operation(summary = "Get similar cars", description = "Get cars similar to specific listing")
     public ResponseEntity<ApiResponse<List<VehicleRecommendationDto>>> getSimilarCars(
             @PathVariable Long carId,
-            @RequestParam(value = "city", required = false) String city) {
+            @RequestParam(value = "city", required = false) String city,
+            @RequestParam(value = "limit", required = false) Integer limit) {
         List<VehicleRecommendationDto> recommendations = recommendationService.getSimilarCars(carId, city);
+        if (limit != null && limit > 0 && recommendations.size() > limit) {
+            recommendations = recommendations.subList(0, limit);
+        }
         return ResponseEntity.ok(ApiResponse.success("Similar cars retrieved", recommendations));
     }
 
@@ -55,14 +59,15 @@ public class RecommendationController {
     @Operation(summary = "Get personalized feed", description = "Get recommendations based on frontend preferences")
     public ResponseEntity<ApiResponse<List<VehicleRecommendationDto>>> getPersonalizedRecommendations(
             Authentication authentication,
-            @RequestBody UserPreferenceDto userPreferences,
+            @RequestBody(required = false) UserPreferenceDto userPreferences,
             @RequestParam(value = "city", required = false) String city) {
         if (authentication == null || !authentication.isAuthenticated()) {
             return ResponseEntity.status(401).body(ApiResponse.error("Authentication required for personalized feed"));
         }
 
+        UserPreferenceDto effectivePrefs = userPreferences != null ? userPreferences : new UserPreferenceDto();
         List<VehicleRecommendationDto> recommendations = recommendationService
-                .getRecommendationsBasedOnPreferences(userPreferences, city);
+                .getRecommendationsBasedOnPreferences(effectivePrefs, city);
 
         return ResponseEntity.ok(ApiResponse.success("Personalized recommendations retrieved", recommendations));
     }

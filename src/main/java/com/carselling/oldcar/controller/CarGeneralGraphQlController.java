@@ -38,6 +38,7 @@ public class CarGeneralGraphQlController {
                     .thenApply(user -> UserSummary.builder()
                             .id(user.getId())
                             .username(user.getFullName())
+                            .role(user.getRole() != null ? user.getRole().name() : "USER")
                             // .email(user.getEmail()) // Be careful showing email
                             .build());
         }

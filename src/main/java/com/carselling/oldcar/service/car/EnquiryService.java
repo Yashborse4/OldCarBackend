@@ -61,4 +61,17 @@ public class EnquiryService {
         enquiry.setStatus(status);
         return enquiryRepository.save(enquiry);
     }
+
+    @Transactional
+    public Enquiry updateEnquiryStatus(Long enquiryId, Enquiry.EnquiryStatus status, Long actorId, boolean isAdmin) {
+        Enquiry enquiry = enquiryRepository.findById(enquiryId)
+                .orElseThrow(() -> new RuntimeException("Enquiry not found"));
+        if (!isAdmin && (enquiry.getCar() == null || enquiry.getCar().getOwner() == null
+                || !enquiry.getCar().getOwner().getId().equals(actorId))) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Not authorized to update enquiry status for this vehicle");
+        }
+        enquiry.setStatus(status);
+        return enquiryRepository.save(enquiry);
+    }
 }

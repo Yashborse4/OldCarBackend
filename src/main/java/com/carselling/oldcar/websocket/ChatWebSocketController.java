@@ -62,14 +62,28 @@ public class ChatWebSocketController {
             // Check for duplicate message using clientMessageId (Distributed Deduplication)
             String clientMessageId = messageRequest.getClientMessageId();
             if (clientMessageId != null) {
-                String dedupeKey = DEDUPE_PREFIX + userId + ":" + clientMessageId;
-                // Atomic SETNX with 5 minute expiration
-                Boolean isNew = redisTemplate.opsForValue().setIfAbsent(dedupeKey, "1", java.time.Duration.ofMinutes(5));
-                if (Boolean.FALSE.equals(isNew)) {
-                    log.warn("Duplicate message detected (Redis) and ignored: {}", clientMessageId);
-                    return;
+                try {
+                    String dedupeKey = DEDUPE_PREFIX + userId + ":" + clientMessageId;
+                    // Atomic SETNX with 5 minute expiration (safe when Redis is disabled)
+                    Boolean isNew = redisTemplate.opsForValue().setIfAbsent(dedupeKey, "1",
+                            java.time.Duration.ofMinutes(5));
+                    if (Boolean.FALSE.equals(isNew)) {
+                        log.warn("Duplicate message detected (Redis) and ignored: {}", clientMessageId);
+                        return;
+                    }
+                } catch (Exception redisEx) {
+                    log.debug("Redis deduplication unavailable, continuing: {}", redisEx.getMessage());
                 }
             }
+
+            // Ensure the payload chatId matches the authorized destination room
+            if (messageRequest.getChatId() != null && !messageRequest.getChatId().equals(chatRoomId)) {
+                log.warn("User {} attempted cross-room WebSocket send: destination={}, payload={}",
+                        userId, chatRoomId, messageRequest.getChatId());
+                sendErrorToUser(userPrincipal.getUsername(), "Message chatId does not match destination room.");
+                return;
+            }
+            messageRequest.setChatId(chatRoomId);
 
             // Send message through service
             ChatMessageDto message = ChatService.sendMessage(messageRequest, userId);
@@ -256,7 +270,7 @@ public class ChatWebSocketController {
             publishToRedis("READ", chatRoomId, readReceipt);
 
             // Update unread counts for the user
-            sendUnreadCountUpdate(userId);
+            sendUnreadCountUpdate(userId, userPrincipal.getUsername());
 
         } catch (Exception e) {
             log.error("Error marking messages as read: {}", e.getMessage(), e);
@@ -367,6 +381,12 @@ public class ChatWebSocketController {
             // so things don't break entirely, although other nodes won't see it.
             if ("MESSAGE".equals(type)) {
                 messagingTemplate.convertAndSend("/topic/chat/" + chatRoomId + "/messages", payload);
+            } else if ("UPDATE".equals(type)) {
+                messagingTemplate.convertAndSend("/topic/chat/" + chatRoomId + "/updates", payload);
+            } else if ("TYPING".equals(type)) {
+                messagingTemplate.convertAndSend("/topic/chat/" + chatRoomId + "/typing", payload);
+            } else if ("READ".equals(type)) {
+                messagingTemplate.convertAndSend("/topic/chat/" + chatRoomId + "/read", payload);
             }
         }
     }
@@ -382,7 +402,9 @@ public class ChatWebSocketController {
             // Send unread count updates to each participant (except sender)
             participants.stream()
                     .filter(p -> !p.getUserId().equals(senderId))
-                    .forEach(participant -> sendUnreadCountUpdate(participant.getUserId()));
+                    .forEach(participant -> sendUnreadCountUpdate(
+                            participant.getUserId(),
+                            participant.getUser() != null ? participant.getUser().getEmail() : null));
 
         } catch (Exception e) {
             log.error("Error updating unread counts: {}", e.getMessage());
@@ -392,15 +414,18 @@ public class ChatWebSocketController {
     /**
      * Send unread count update to specific user
      */
-    private void sendUnreadCountUpdate(Long userId) {
+    private void sendUnreadCountUpdate(Long userId, String email) {
         try {
             UnreadCountResponse unreadCount = ChatService.getUnreadMessageCount(userId);
-            
+            Map<String, Object> payload = new java.util.HashMap<>();
+            payload.put("userId", userId);
+            if (email != null) {
+                payload.put("email", email);
+            }
+            payload.put("unreadCount", unreadCount);
+
             // Wrap in Redis message to sync across nodes
-            publishToRedis("UNREAD_COUNT", null, Map.of(
-                    "userId", userId,
-                    "unreadCount", unreadCount
-            ));
+            publishToRedis("UNREAD_COUNT", null, payload);
         } catch (Exception e) {
             log.error("Error sending unread count update to user {}: {}", userId, e.getMessage());
         }

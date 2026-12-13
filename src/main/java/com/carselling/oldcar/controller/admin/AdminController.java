@@ -537,7 +537,7 @@ public class AdminController {
 
                 log.info("Admin approving verification request ID: {}", id);
 
-                com.carselling.oldcar.model.User admin = (com.carselling.oldcar.model.User) authentication
+                com.carselling.oldcar.security.UserPrincipal admin = (com.carselling.oldcar.security.UserPrincipal) authentication
                                 .getPrincipal();
                 com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto result = dealerVerificationService
                                 .approveVerificationRequest(id, admin.getId());
@@ -560,7 +560,7 @@ public class AdminController {
 
                 log.info("Admin rejecting verification request ID: {} with reason: {}", id, reason);
 
-                com.carselling.oldcar.model.User admin = (com.carselling.oldcar.model.User) authentication
+                com.carselling.oldcar.security.UserPrincipal admin = (com.carselling.oldcar.security.UserPrincipal) authentication
                                 .getPrincipal();
                 com.carselling.oldcar.dto.dealer.DealerVerificationResponseDto result = dealerVerificationService
                                 .rejectVerificationRequest(id, admin.getId(), reason);

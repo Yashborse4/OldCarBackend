@@ -43,13 +43,14 @@ public class ChatWebSocketListener {
                 .findByChatRoomIdAndIsActiveTrue(chatRoomId);
 
         for (ChatParticipant participant : participants) {
-            String destination = "/user/" + participant.getUser().getId() + "/queue/messages";
-            messagingTemplate.convertAndSend(destination, messageDto);
+            String email = participant.getUser().getEmail();
+            if (email != null) {
+                messagingTemplate.convertAndSendToUser(email, "/queue/messages", messageDto);
+            }
         }
 
-        // Send to public topic (for whoever is subscribed to this room)
-        String topicDestination = "/topic/chat/" + chatRoomId;
-        messagingTemplate.convertAndSend(topicDestination, messageDto);
+        // Send to room messages topic (matches WebSocketService subscription)
+        messagingTemplate.convertAndSend("/topic/chat/" + chatRoomId + "/messages", messageDto);
     }
 
     private void sendRealTimeUpdate(Long chatRoomId, Object updateDto) {

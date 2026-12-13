@@ -67,13 +67,15 @@ public class RedisMessageSubscriber {
                     break;
 
                 case "UNREAD_COUNT":
-                    // payload is Map with "userId" and "count"
+                    // payload is Map with "userId", optional "email" (Principal.getName()), and "unreadCount"
                     Map<String, Object> unreadData = objectMapper.convertValue(payload, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
-                    Long userId = Long.valueOf(unreadData.get("userId").toString());
+                    String targetUser = unreadData.get("email") != null
+                            ? unreadData.get("email").toString()
+                            : unreadData.get("userId").toString();
                     UnreadCountResponse countResponse = objectMapper.convertValue(unreadData.get("unreadCount"), UnreadCountResponse.class);
                     
                     messagingTemplate.convertAndSendToUser(
-                            userId.toString(),
+                            targetUser,
                             "/queue/unread-count",
                             countResponse);
                     break;

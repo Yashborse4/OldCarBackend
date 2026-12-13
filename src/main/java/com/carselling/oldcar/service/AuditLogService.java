@@ -3,6 +3,7 @@ package com.carselling.oldcar.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -22,8 +23,21 @@ import java.util.concurrent.atomic.AtomicLong;
 public class AuditLogService {
 
     // In-memory audit tracking for immediate alerting
+    private static final int MAX_TRACKED_KEYS = 10_000;
     private final Map<String, AtomicLong> failedLoginAttempts = new ConcurrentHashMap<>();
     private final Map<String, LocalDateTime> lastFailedAttempt = new ConcurrentHashMap<>();
+
+    @Scheduled(fixedRate = 600_000L)
+    public void cleanupStaleLoginAttempts() {
+        LocalDateTime cutoff = LocalDateTime.now().minusHours(1);
+        lastFailedAttempt.entrySet().removeIf(entry -> {
+            if (entry.getValue().isBefore(cutoff)) {
+                failedLoginAttempts.remove(entry.getKey());
+                return true;
+            }
+            return false;
+        });
+    }
 
     /**
      * Log authentication events
@@ -32,22 +46,21 @@ public class AuditLogService {
     public void logAuthenticationEvent(String username, String eventType, String ipAddress,
             String userAgent, boolean success, String details) {
         try {
+            String key = ipAddress + ":" + username;
             if (!success) {
-                // Track failed attempts
-                String key = ipAddress + ":" + username;
-                failedLoginAttempts.computeIfAbsent(key, k -> new AtomicLong(0)).incrementAndGet();
+                if (failedLoginAttempts.size() >= MAX_TRACKED_KEYS) {
+                    cleanupStaleLoginAttempts();
+                }
+                long attempts = failedLoginAttempts.computeIfAbsent(key, k -> new AtomicLong(0)).incrementAndGet();
                 lastFailedAttempt.put(key, LocalDateTime.now());
 
                 log.warn("Failed authentication attempt: {} from IP: {} - {}", username, ipAddress, details);
 
-                // Alert on multiple failed attempts
-                if (failedLoginAttempts.get(key).get() >= 5) {
+                if (attempts >= 5) {
                     logSecurityEvent("BRUTE_FORCE_ATTEMPT", username, ipAddress,
                             "Multiple failed login attempts detected", "HIGH");
                 }
             } else {
-                // Reset failed attempts on successful login
-                String key = ipAddress + ":" + username;
                 failedLoginAttempts.remove(key);
                 lastFailedAttempt.remove(key);
 

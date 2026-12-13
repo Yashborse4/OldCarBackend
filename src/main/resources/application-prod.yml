@@ -5,10 +5,10 @@ spring:
   # Primary source: Docker env vars (SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD)
   # Fallback defaults below prevent empty-address crashes
   mail:
-    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
-    port: ${SPRING_MAIL_PORT:587}
-    username: ${SPRING_MAIL_USERNAME:}
-    password: ${SPRING_MAIL_PASSWORD:}
+    host: ${SPRING_MAIL_HOST:${EMAIL_HOST:smtp.gmail.com}}
+    port: ${SPRING_MAIL_PORT:${EMAIL_PORT:587}}
+    username: ${SPRING_MAIL_USERNAME:${EMAIL_USERNAME:}}
+    password: ${SPRING_MAIL_PASSWORD:${EMAIL_PASSWORD:}}
     properties:
       mail:
         smtp:
@@ -25,7 +25,7 @@ spring:
 
   # Database Configuration for Production
   datasource:
-    url: ${DATABASE_URL:jdbc:mysql://prod-db-server:3306/car_selling_prod?useSSL=true&requireSSL=true&serverTimezone=UTC}
+    url: ${DATABASE_URL:jdbc:postgresql://prod-db-server:5432/car_selling_prod}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     hikari:
@@ -135,9 +135,9 @@ app:
   # JWT Configuration (1 month expiration minimum)
   jwt:
     secret: ${JWT_SECRET} # Must be provided via environment variable
-    # 30 days for access token, 60 days for refresh token (1 month minimum as requested)
-    access-token-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:2592000000} # 30 days default
-    refresh-token-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:5184000000} # 60 days default
+    # Default to short-lived access tokens (15m) and 7-day refresh tokens unless overridden
+    access-token-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:${JWT_ACCESS_EXPIRATION:900000}}
+    refresh-token-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:${JWT_REFRESH_EXPIRATION:604800000}}
     
   # File Upload Configuration
   upload:
@@ -152,17 +152,16 @@ app:
 
   # Redis Configuration
   redis:
-    clear-on-startup: ${REDIS_CLEAR_ON_STARTUP:true}
+    clear-on-startup: ${REDIS_CLEAR_ON_STARTUP:false}
 
   # Email Configuration
   email:
     from: ${EMAIL_FROM:}
 
-
-  # Backblaze B2 Configuration
-  b2:
-    applicationKeyId: ${B2_APPLICATION_KEY_ID}
-    applicationKey: ${B2_APPLICATION_KEY}
-    bucketId: ${B2_BUCKET_ID}
-    bucketName: ${B2_BUCKET_NAME}
-    cdnDomain: ${B2_CDN_DOMAIN}
+# Backblaze B2 Configuration (top-level prefix="b2")
+b2:
+  applicationKeyId: ${B2_APPLICATION_KEY_ID}
+  applicationKey: ${B2_APPLICATION_KEY}
+  bucketId: ${B2_BUCKET_ID}
+  bucketName: ${B2_BUCKET_NAME}
+  cdnDomain: ${B2_CDN_DOMAIN}
