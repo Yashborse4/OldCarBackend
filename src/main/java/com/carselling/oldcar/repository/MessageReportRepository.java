@@ -34,4 +34,36 @@ public interface MessageReportRepository extends JpaRepository<MessageReport, Lo
     
     @Query("SELECT r FROM MessageReport r WHERE r.status = 'PENDING' ORDER BY r.createdAt ASC")
     List<MessageReport> findPendingReports(Pageable pageable);
+
+    @Query("SELECT r FROM MessageReport r WHERE r.resolvedAt IS NOT NULL AND r.createdAt IS NOT NULL")
+    List<MessageReport> findResolvedReports();
+
+    @Query("""
+            SELECT r.reportedMessage.sender.id,
+                   r.reportedMessage.sender.username,
+                   COUNT(r),
+                   SUM(CASE WHEN r.status = com.carselling.oldcar.model.ReportStatus.PENDING THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN r.status = com.carselling.oldcar.model.ReportStatus.APPROVED THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN r.status = com.carselling.oldcar.model.ReportStatus.REJECTED THEN 1 ELSE 0 END),
+                   MAX(r.createdAt)
+            FROM MessageReport r
+            WHERE r.reportedMessage.sender IS NOT NULL
+            GROUP BY r.reportedMessage.sender.id, r.reportedMessage.sender.username
+            ORDER BY COUNT(r) DESC
+            """)
+    Page<Object[]> findAllUserViolationStats(Pageable pageable);
+
+    @Query("""
+            SELECT r.reportedMessage.sender.id,
+                   r.reportedMessage.sender.username,
+                   COUNT(r),
+                   SUM(CASE WHEN r.status = com.carselling.oldcar.model.ReportStatus.PENDING THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN r.status = com.carselling.oldcar.model.ReportStatus.APPROVED THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN r.status = com.carselling.oldcar.model.ReportStatus.REJECTED THEN 1 ELSE 0 END),
+                   MAX(r.createdAt)
+            FROM MessageReport r
+            WHERE r.reportedMessage.sender.id = :userId
+            GROUP BY r.reportedMessage.sender.id, r.reportedMessage.sender.username
+            """)
+    List<Object[]> findUserViolationStatsByUserId(@Param("userId") Long userId);
 }

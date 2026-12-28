@@ -1,6 +1,8 @@
 package com.carselling.oldcar.service.moderation;
 
+import com.carselling.oldcar.dto.moderation.ModerationStatsResponse;
 import com.carselling.oldcar.dto.moderation.ReportMessageRequest;
+import com.carselling.oldcar.dto.moderation.UserViolationStatsResponse;
 import com.carselling.oldcar.model.ChatMessage;
 import com.carselling.oldcar.model.MessageReport;
 import com.carselling.oldcar.model.ReportStatus;
@@ -132,6 +134,82 @@ public class MessageModerationService {
     @Transactional(readOnly = true)
     public Long getReportsCountAgainstUser(Long userId) {
         return messageReportRepository.countReportsAgainstUser(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public ModerationStatsResponse getModerationStats() {
+        long pending = messageReportRepository.countByStatus(ReportStatus.PENDING);
+        long underReview = messageReportRepository.countByStatus(ReportStatus.UNDER_REVIEW);
+        long approved = messageReportRepository.countByStatus(ReportStatus.APPROVED);
+        long rejected = messageReportRepository.countByStatus(ReportStatus.REJECTED);
+        long resolved = messageReportRepository.countByStatus(ReportStatus.RESOLVED);
+        long total = messageReportRepository.count();
+
+        List<MessageReport> resolvedReports = messageReportRepository.findResolvedReports();
+        double avgResolutionHours = 0.0;
+        if (!resolvedReports.isEmpty()) {
+            double totalMinutes = resolvedReports.stream()
+                    .mapToLong(r -> java.time.Duration.between(r.getCreatedAt(), r.getResolvedAt()).toMinutes())
+                    .filter(m -> m >= 0)
+                    .sum();
+            avgResolutionHours = Math.round((totalMinutes / resolvedReports.size() / 60.0) * 100.0) / 100.0;
+        }
+
+        List<UserViolationStatsResponse> topReportedUsers = messageReportRepository
+                .findAllUserViolationStats(org.springframework.data.domain.PageRequest.of(0, 10))
+                .getContent()
+                .stream()
+                .map(this::mapToUserViolationStats)
+                .toList();
+
+        return ModerationStatsResponse.builder()
+                .totalReports(total)
+                .pendingReports(pending)
+                .underReviewReports(underReview)
+                .approvedReports(approved)
+                .rejectedReports(rejected)
+                .resolvedReports(resolved)
+                .averageResolutionTime(avgResolutionHours)
+                .topReportedUsers(topReportedUsers)
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public UserViolationStatsResponse getUserViolationStats(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        List<Object[]> rows = messageReportRepository.findUserViolationStatsByUserId(userId);
+        if (rows.isEmpty()) {
+            return UserViolationStatsResponse.builder()
+                    .userId(user.getId())
+                    .username(user.getUsername())
+                    .totalReports(0)
+                    .pendingReports(0)
+                    .approvedReports(0)
+                    .rejectedReports(0)
+                    .lastReportDate(null)
+                    .build();
+        }
+        return mapToUserViolationStats(rows.get(0));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<UserViolationStatsResponse> getAllUserViolationStats(Pageable pageable) {
+        return messageReportRepository.findAllUserViolationStats(pageable)
+                .map(this::mapToUserViolationStats);
+    }
+
+    private UserViolationStatsResponse mapToUserViolationStats(Object[] row) {
+        return UserViolationStatsResponse.builder()
+                .userId(((Number) row[0]).longValue())
+                .username((String) row[1])
+                .totalReports(row[2] != null ? ((Number) row[2]).longValue() : 0L)
+                .pendingReports(row[3] != null ? ((Number) row[3]).longValue() : 0L)
+                .approvedReports(row[4] != null ? ((Number) row[4]).longValue() : 0L)
+                .rejectedReports(row[5] != null ? ((Number) row[5]).longValue() : 0L)
+                .lastReportDate((LocalDateTime) row[6])
+                .build();
     }
 
     private String createMessageSnapshot(ChatMessage message) {

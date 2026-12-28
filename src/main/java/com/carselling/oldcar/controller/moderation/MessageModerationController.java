@@ -119,6 +119,32 @@ public class MessageModerationController {
                 Map.of("pendingCount", count)));
     }
 
+    @GetMapping("/stats")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('MODERATOR')")
+    @Operation(summary = "Get moderation statistics", description = "Get overall moderation statistics and top reported users")
+    public ResponseEntity<com.carselling.oldcar.dto.common.ApiResponse<com.carselling.oldcar.dto.moderation.ModerationStatsResponse>> getModerationStats() {
+        var stats = messageModerationService.getModerationStats();
+        return ResponseEntity.ok(com.carselling.oldcar.dto.common.ApiResponse.success("Moderation statistics retrieved", stats));
+    }
+
+    @GetMapping("/users/{userId}/violations")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('MODERATOR')")
+    @Operation(summary = "Get user violation stats", description = "Get moderation violation statistics for a specific user")
+    public ResponseEntity<com.carselling.oldcar.dto.common.ApiResponse<com.carselling.oldcar.dto.moderation.UserViolationStatsResponse>> getUserViolationStats(
+            @PathVariable Long userId) {
+        var stats = messageModerationService.getUserViolationStats(userId);
+        return ResponseEntity.ok(com.carselling.oldcar.dto.common.ApiResponse.success("User violation stats retrieved", stats));
+    }
+
+    @GetMapping("/users/violations")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('MODERATOR')")
+    @Operation(summary = "Get all users violation stats", description = "Get paginated violation statistics for all reported users")
+    public ResponseEntity<com.carselling.oldcar.dto.common.ApiResponse<Page<com.carselling.oldcar.dto.moderation.UserViolationStatsResponse>>> getAllUsersViolationStats(
+            Pageable pageable) {
+        var stats = messageModerationService.getAllUserViolationStats(pageable);
+        return ResponseEntity.ok(com.carselling.oldcar.dto.common.ApiResponse.success("Users violation stats retrieved", stats));
+    }
+
     private MessageReportResponse convertToResponse(MessageReport report) {
         return MessageReportResponse.builder()
                 .id(report.getId())
