@@ -172,6 +172,14 @@ public class User {
     @Builder.Default
     private String responseTime = "Under 2 hours";
 
+    @Column(name = "subscription_plan", length = 30)
+    @Builder.Default
+    private String subscriptionPlan = "FREE";
+
+    @Column(name = "subscription_status", length = 30)
+    @Builder.Default
+    private String subscriptionStatus = "ACTIVE";
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
