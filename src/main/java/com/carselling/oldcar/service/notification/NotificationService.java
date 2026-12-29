@@ -5,15 +5,22 @@ import com.carselling.oldcar.repository.NotificationQueueRepository;
 import com.carselling.oldcar.service.IdempotencyService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import com.carselling.oldcar.dto.notification.NotificationItemDto;
+import com.carselling.oldcar.dto.notification.NotificationSettingsDto;
 import com.carselling.oldcar.event.NotificationEvent;
 import com.carselling.oldcar.model.User;
 import com.carselling.oldcar.model.UserDeviceToken;
+import com.carselling.oldcar.model.UserNotificationSettings;
 import com.carselling.oldcar.repository.UserDeviceTokenRepository;
+import com.carselling.oldcar.repository.UserNotificationSettingsRepository;
 import com.carselling.oldcar.repository.UserRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.google.firebase.messaging.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +46,7 @@ public class NotificationService {
     private final UserDeviceTokenRepository tokenRepository;
     private final IdempotencyService idempotencyService;
     private final NotificationQueueRepository queueRepository;
+    private final UserNotificationSettingsRepository settingsRepository;
     private final ObjectMapper objectMapper;
 
     /**
@@ -50,11 +58,13 @@ public class NotificationService {
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         // Normalize platform
-        UserDeviceToken.Platform platform;
-        try {
-            platform = UserDeviceToken.Platform.valueOf(platformStr.toUpperCase());
-        } catch (Exception e) {
-            platform = UserDeviceToken.Platform.ANDROID; // Default
+        UserDeviceToken.Platform platform = UserDeviceToken.Platform.ANDROID;
+        if (platformStr != null && !platformStr.isBlank()) {
+            try {
+                platform = UserDeviceToken.Platform.valueOf(platformStr.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                platform = UserDeviceToken.Platform.ANDROID; // Default
+            }
         }
 
         // Check if token exists
@@ -135,6 +145,14 @@ public class NotificationService {
         User user = userRepository.findById(userId).orElse(null);
         if (user == null)
             return false;
+
+        boolean pushEnabled = settingsRepository.findByUserId(userId)
+                .map(UserNotificationSettings::isPushNotifications)
+                .orElse(true);
+        if (!pushEnabled) {
+            log.debug("Push notifications disabled for user {}, skipping send", userId);
+            return true;
+        }
 
         List<UserDeviceToken> tokens = tokenRepository.findByUser(user);
         if (tokens.isEmpty()) {
@@ -256,18 +274,20 @@ public class NotificationService {
     }
 
     private void cleanupInvalidTokens(List<UserDeviceToken> tokens, List<SendResponse> responses) {
-        for (int i = 0; i < responses.size(); i++) {
-            if (!responses.get(i).isSuccessful()) {
-                // Check error code
-                MessagingErrorCode errorCode = responses.get(i).getException().getMessagingErrorCode();
+        List<UserDeviceToken> invalidTokens = new java.util.ArrayList<>();
+        int count = Math.min(tokens.size(), responses.size());
+        for (int i = 0; i < count; i++) {
+            SendResponse sendResponse = responses.get(i);
+            if (!sendResponse.isSuccessful() && sendResponse.getException() != null) {
+                MessagingErrorCode errorCode = sendResponse.getException().getMessagingErrorCode();
                 if (errorCode == MessagingErrorCode.UNREGISTERED ||
                         errorCode == MessagingErrorCode.INVALID_ARGUMENT) {
-                    // Token invalid
-                    if (i < tokens.size()) {
-                        tokenRepository.delete(tokens.get(i));
-                    }
+                    invalidTokens.add(tokens.get(i));
                 }
             }
+        }
+        if (!invalidTokens.isEmpty()) {
+            tokenRepository.deleteAll(invalidTokens);
         }
     }
 
@@ -396,5 +416,112 @@ public class NotificationService {
         } catch (Exception e) {
             log.error("Failed to queue notification", e);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public NotificationSettingsDto getSettings(Long userId) {
+        return settingsRepository.findByUserId(userId)
+                .map(this::toSettingsDto)
+                .orElseGet(NotificationSettingsDto::new);
+    }
+
+    @Transactional
+    public NotificationSettingsDto updateSettings(Long userId, NotificationSettingsDto dto) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        UserNotificationSettings settings = settingsRepository.findByUserId(userId)
+                .orElseGet(() -> UserNotificationSettings.builder().user(user).build());
+
+        settings.setNewListings(dto.isNewListings());
+        settings.setInquiries(dto.isInquiries());
+        settings.setCoListingActions(dto.isCoListingActions());
+        settings.setNewMessages(dto.isNewMessages());
+        settings.setGroupInvites(dto.isGroupInvites());
+        settings.setPriceAlerts(dto.isPriceAlerts());
+        settings.setSystemNotifications(dto.isSystemNotifications());
+        settings.setEmailNotifications(dto.isEmailNotifications());
+        settings.setPushNotifications(dto.isPushNotifications());
+
+        UserNotificationSettings saved = settingsRepository.save(settings);
+        log.info("Updated notification settings for user {}", userId);
+        return toSettingsDto(saved);
+    }
+
+    private NotificationSettingsDto toSettingsDto(UserNotificationSettings s) {
+        return NotificationSettingsDto.builder()
+                .newListings(s.isNewListings())
+                .inquiries(s.isInquiries())
+                .coListingActions(s.isCoListingActions())
+                .newMessages(s.isNewMessages())
+                .groupInvites(s.isGroupInvites())
+                .priceAlerts(s.isPriceAlerts())
+                .systemNotifications(s.isSystemNotifications())
+                .emailNotifications(s.isEmailNotifications())
+                .pushNotifications(s.isPushNotifications())
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public Page<NotificationItemDto> getNotifications(Long userId, String filter, Pageable pageable) {
+        Page<NotificationQueue> page;
+        if ("unread".equalsIgnoreCase(filter)) {
+            page = queueRepository.findByUserIdAndReadFalseOrderByCreatedAtDesc(userId, pageable);
+        } else {
+            page = queueRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
+        }
+        return page.map(this::toItemDto);
+    }
+
+    @Transactional
+    public void markAsRead(Long userId, Long notificationId) {
+        queueRepository.findByIdAndUserId(notificationId, userId).ifPresent(item -> {
+            if (!item.isRead()) {
+                item.setRead(true);
+                item.setReadAt(LocalDateTime.now());
+                queueRepository.save(item);
+            }
+        });
+    }
+
+    @Transactional
+    public int markAllAsRead(Long userId) {
+        return queueRepository.markAllAsReadByUserId(userId, LocalDateTime.now());
+    }
+
+    @Transactional(readOnly = true)
+    public long getUnreadCount(Long userId) {
+        return queueRepository.countByUserIdAndReadFalse(userId);
+    }
+
+    private NotificationItemDto toItemDto(NotificationQueue q) {
+        Map<String, Object> data = null;
+        String type = "system";
+        boolean actionable = false;
+        if (q.getMetadata() != null && !q.getMetadata().isBlank()) {
+            try {
+                data = objectMapper.readValue(q.getMetadata(), new TypeReference<Map<String, Object>>() {});
+                Object rawType = data.get("type");
+                if (rawType instanceof String s && !s.isBlank()) {
+                    type = s;
+                }
+                Object rawActionable = data.get("actionable");
+                if (rawActionable instanceof Boolean b) {
+                    actionable = b;
+                }
+            } catch (Exception e) {
+                log.debug("Failed to parse metadata for notification {}: {}", q.getId(), e.getMessage());
+            }
+        }
+        return NotificationItemDto.builder()
+                .id(String.valueOf(q.getId()))
+                .type(type)
+                .title(q.getTitle() != null ? q.getTitle() : "")
+                .message(q.getBody() != null ? q.getBody() : "")
+                .timestamp(q.getCreatedAt())
+                .isRead(q.isRead())
+                .data(data)
+                .actionable(actionable)
+                .build();
     }
 }
