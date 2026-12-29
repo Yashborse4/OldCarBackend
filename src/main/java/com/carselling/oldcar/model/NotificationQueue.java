@@ -40,6 +40,13 @@ public class NotificationQueue {
     @Builder.Default
     private int attempts = 0;
 
+    @Builder.Default
+    @Column(name = "is_read", nullable = false)
+    private boolean read = false;
+
+    @Column(name = "read_at")
+    private LocalDateTime readAt;
+
     private LocalDateTime nextRetryAt;
 
     @CreationTimestamp
